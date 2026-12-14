@@ -1,0 +1,5 @@
+{
+  "A4C-01": {"depth_mm": 109, "slope": 0.36},
+  "A4C-02": {"depth_mm": 108, "slope": 0.38},
+  "A4C-03": {"depth_mm": 104, "slope": 0.55}
+}

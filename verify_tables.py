@@ -82,6 +82,40 @@ def point_targets():
                   round(float(p['lateral_psl_db']), 2))
 
 
+def clarity():
+    frames = rows('clarity_frames')
+    paired = rows('device_matches')
+    accepted = {(r['scan'], r['frame']) for r in paired if r['device_slot']}
+    require(len(paired) == 240 and len(accepted) == 32, 'Device pairing coverage')
+    for r in paired:
+        if r['device_slot']:
+            require(float(r['best_corr']) >= .90 and r['mutual_best'] == '1' and
+                    min(float(r[k]) for k in ('row_gap', 'column_gap')) >= .1,
+                    'Ambiguous device match')
+    require(all(((r['scan'], r['frame']) in accepted) == bool(int(r['matched']))
+                for r in frames), 'Device frame mismatch')
+    for row in rows('clarity_summary'):
+        group, method = row['group'], row['method']
+        sel = [r for r in frames if r['method'] == method and r['near_static'] == '0'
+               and (group == 'dynamic' or r['scan'].startswith(group.split('_')[-1]+'-'))
+               and (group != 'matched_A4C' or r['matched'] == '1')]
+        scans = sorted({r['scan'] for r in sel})
+        require(len(sel) == int(row['frames']) and len(scans) == int(row['sequences']),
+                'Unexpected frame count')
+        for key in ('lateral_mm', 'radial_mm', 'contrast_db', 'gcnr', 'transition_mm'):
+            if row[key]:
+                value = mean(average([r for r in sel if r['scan'] == k],key) for k in scans)
+                require(isclose(value,float(row[key]),abs_tol=1e-7), group+' '+method+' '+key)
+        if group == 'A4C':
+            print(group, method, 'lateral mm / dB contrast / gCNR / transition mm',
+                  *(round(float(row[k]), 4) for k in ('lateral_mm','contrast_db','gcnr','transition_mm')))
+    for method in ('standard', 'cnn', 'comp31'):
+        cases = [r for r in rows('cnn_pairs') if r['method'] == method
+                 and 99 < float(r['radius_mm']) < 101]
+        gap = min(float(r['arc_mm']) for r in cases if float(r['center_db']) <= -6)
+        require(round(gap, 3) == 6.582, 'Double target arc')
+
+
 def simulation():
     metrics = json.loads((DATA/'evaluation.json').read_text(encoding='utf8'))
     for table in ('test_frames', 'test_motion'):
@@ -101,6 +135,7 @@ def simulation():
 
 if __name__ == '__main__':
     measured()
+    clarity()
     point_targets()
     simulation()
     print('Published table checks passed.')

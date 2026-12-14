@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>心脏超声 · 重建对比</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#101921;--line:#324453;--cyan:#6ae5cc;--muted:#a7bbcd}
+body{margin:0;background:#091016;color:#edf4fa;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1540px;padding:16px clamp(12px,2vw,36px);margin:auto}
+header,.group,.toolbar,.status{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.toolbar,.status{justify-content:space-between}
+h1{font-size:clamp(20px,2vw,26px);font-weight:600;margin:0;letter-spacing:.04em}
+h1:before{content:"";display:inline-block;width:4px;height:1em;background:var(--cyan);border-radius:3px;margin-right:11px;vertical-align:-.08em}
+label,small,p{color:var(--muted);font-size:14px}
+select,button{font:inherit;font-size:14px;background:#192935;color:inherit;border:1px solid #3d5365;border-radius:7px;padding:7px 12px;cursor:pointer;min-height:38px}
+select{color:#f2f8ff}
+button:hover,select:hover{border-color:var(--cyan)}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{color:var(--cyan);border-color:#278c7d;background:#113831}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+.toolbar{margin:14px 0 10px}
+.group{gap:7px}
+.stage{position:relative;background:black;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+video{display:block;width:100%;height:auto;max-height:calc(100vh - 276px);min-height:165px;object-fit:contain}
+#notice{position:absolute;inset:0;display:grid;place-items:center;background:var(--bg);color:var(--muted);padding:20px;text-align:center}
+[hidden]{display:none!important}
+.status{padding:12px 0 8px}
+#rf{color:var(--cyan);font-size:18px;font-weight:600}
+input[type=range]{width:100%;display:block;accent-color:var(--cyan);cursor:pointer;height:20px;margin:0}
+footer{border-top:1px solid var(--line);margin-top:12px;padding-top:9px}
+p{margin:2px 0}
+#desc{color:#dce8ef}
+@media(max-width:660px){
+main{padding-top:12px}header{gap:12px}
+.group{gap:5px}button,select{padding:6px 9px}
+.toolbar{margin:10px 0}.status{gap:6px}
+video{max-height:none;min-height:130px}
+small,p,label{font-size:13px}
+}
+@media(max-height:550px){video{max-height:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>心脏超声 · 重建对比</h1>
+    <div class="group">
+      <label for="scan">记录</label>
+      <select id="scan"></select>
+    </div>
+  </header>
+  <div class="toolbar">
+    <div id="modes" class="group" role="group" aria-label="影像类型"></div>
+    <div class="group">
+      <label for="speed">播放速度</label>
+      <select id="speed">
+        <option value=".25">0.25×</option><option value=".5">0.5×</option>
+        <option value="1" selected>1×</option><option value="1.5">1.5×</option>
+        <option value="2">2×</option>
+      </select>
+    </div>
+  </div>
+  <div class="stage">
+    <video id="movie" controls muted loop playsinline preload="auto" aria-label="同帧图像对比"></video>
+    <div id="notice" role="status">正在载入视频…</div>
+  </div>
+  <div class="status">
+    <div class="group"><span id="rf"></span><small id="position"></small></div>
+    <div class="group">
+      <button id="back" title="左方向键">← 上一帧</button>
+      <button id="next" title="右方向键">下一帧 →</button>
+    </div>
+  </div>
+  <input id="slider" type="range" min="0" step="1" value="0" aria-label="暂停并定位画面">
+  <footer>
+    <p id="desc"></p>
+    <p>拖动下方滑条或按 ← → 可暂停逐帧查看。帧号按 RF 推断顺序标注，播放速度仅供观察，无法换算真实采集帧率或组织速度。</p>
+  </footer>
+</main>
+<script>
+"use strict";
+const videos=__VIDEOS__;
+const el=id=>document.getElementById(id);
+const movie=el("movie"),scan=el("scan"),speed=el("speed"),slider=el("slider");
+const names={rf:"全扇区",device:"设备配对",detail:"局部放大"};
+const descriptions={
+  rf:"同一 RF 帧的六种重建。常规 31 角是离线复合基线，设备原始图像仅在有配对记录时另行展示。",
+  device:"仅展示与设备原始 ImgData 通过图像相关性配对的画面。缺少时间戳，配对为推断。相邻画面可能跨越多个 RF 帧，不能据此判断连续运动。",
+  detail:"同一 RF 帧、同一局部区域的六种重建。可暂停比较腔壁交界及弱回声的连续性。"
+};
+let item=null,index=0,ready=false,callback=null;
+function update(i){
+  index=Math.max(0,Math.min(item.frames.length-1,i));
+  slider.value=index;
+  el("rf").textContent="RF 第 "+item.frames[index]+" 帧";
+  el("position").textContent=(item.mode==="device"?"配对图 ":"画面 ")+(index+1)+" / "+item.frames.length;
+  slider.setAttribute("aria-valuetext",el("rf").textContent);
+}
+function controls(enabled){
+  ready=enabled;
+  for(const node of [slider,el("back"),el("next")])node.disabled=!enabled;
+}
+function seek(i){
+  if(!ready)return;
+  movie.pause();
+  update(i);
+  // Seek inside the interval to avoid a rounding error at frame boundaries.
+  movie.currentTime=(index+.25)/item.fps;
+}
+function step(delta){
+  seek((index+delta+item.frames.length)%item.frames.length);
+}
+function monitor(){
+  if(!movie.requestVideoFrameCallback)return;
+  callback=movie.requestVideoFrameCallback((_,info)=>{
+    if(ready&&!movie.paused&&!movie.seeking)update(Math.floor(info.mediaTime*item.fps+1e-5));
+    monitor();
+  });
+}
+function load(mode){
+  const list=videos.filter(v=>v.scan===scan.value);
+  const prior=item&&item.scan===scan.value?item.frames[index]:null;
+  item=list.find(v=>v.mode===mode)||list.find(v=>v.mode==="rf")||list[0];
+  movie.pause();
+  if(callback!==null)movie.cancelVideoFrameCallback(callback);
+  callback=null;
+  controls(false);
+  el("modes").replaceChildren();
+  for(const key of Object.keys(names)){
+    if(!list.some(v=>v.mode===key))continue;
+    const button=document.createElement("button");
+    button.textContent=names[key];
+    button.setAttribute("aria-pressed",String(key===item.mode));
+    button.onclick=()=>{if(key!==item.mode)load(key)};
+    el("modes").append(button);
+  }
+  el("notice").hidden=false;
+  el("notice").textContent="正在载入视频…";
+  slider.max=item.frames.length-1;
+  const exact=item.frames.indexOf(prior);
+  update(Math.max(0,exact));
+  el("desc").textContent=descriptions[item.mode];
+  if(prior!==null&&exact<0&&item.mode==="device"){
+    el("desc").textContent="原选帧没有设备配对，已转到首张配对图。"+descriptions.device;
+  }
+  movie.src=item.path;
+  movie.load();
+}
+movie.onloadeddata=()=>{
+  if(ready)return;
+  controls(true);
+  movie.playbackRate=Number(speed.value);
+  if(index>0)seek(index);
+  else el("notice").hidden=true;
+  monitor();
+};
+movie.onseeked=()=>{
+  if(!ready)return;
+  el("notice").hidden=true;
+  update(Math.floor(movie.currentTime*item.fps+1e-5));
+};
+movie.ontimeupdate=()=>{
+  if(ready&&!movie.seeking&&!movie.requestVideoFrameCallback)update(Math.floor(movie.currentTime*item.fps+1e-5));
+};
+movie.onerror=()=>{
+  controls(false);
+  el("notice").textContent="无法打开视频。请确认 MP4 文件与本页的相对位置未改变，或换用支持此编码的浏览器。";
+  el("notice").hidden=false;
+};
+slider.oninput=()=>seek(Number(slider.value));
+el("back").onclick=()=>step(-1);
+el("next").onclick=()=>step(1);
+speed.onchange=()=>{movie.playbackRate=Number(speed.value)};
+scan.onchange=()=>load(item.mode);
+document.addEventListener("keydown",e=>{
+  if(!ready||e.target.tagName==="SELECT"||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+    e.preventDefault();
+    step(e.key==="ArrowLeft"?-1:1);
+  }
+},true);
+for(const key of new Set(videos.map(v=>v.scan)))scan.add(new Option(key,key));
+if(videos.length)load("rf");
+else{controls(false);el("notice").textContent="没有可播放的记录。"}
+</script>
+</body>
+</html>

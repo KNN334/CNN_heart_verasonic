@@ -36,3 +36,8 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+!a4c_roi.json
+*.mp4
+*.gif
+!docs/videos/*.gif
+!docs/videos/*.mp4
