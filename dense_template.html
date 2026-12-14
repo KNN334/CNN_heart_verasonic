@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>心脏超声 · 四种发散波重建对比</title>
+<style>
+:root {color-scheme:dark;--a:#78e2d0;--ink:#f1f6fa;--muted:#a3b6c7;--line:#2a3b49}
+*{box-sizing:border-box}
+body{margin:0;background:#0a1119;color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:2000px;margin:auto;padding:18px clamp(10px,2vw,40px) 28px}
+header,.flex,.tools,.note,.rowhead,figure>div,.ruler{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.rowhead,figure>div{justify-content:space-between}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(19px,1.7vw,26px);letter-spacing:.03em}
+h2{font-size:15px;font-weight:600;white-space:nowrap}
+header{margin-bottom:16px}
+small,p,.note,.ruler{color:var(--muted);font-size:13px}
+.tag{font-size:12px;letter-spacing:.08em;color:var(--a)}
+.tools{padding:10px 14px;border-radius:8px;background:#14212f;border:1px solid var(--line);gap:14px}
+button,select{background:#1e3042;color:var(--ink);padding:7px 11px;border:1px solid #385064;border-radius:5px;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:var(--a)}button:disabled{opacity:.4;cursor:default}
+input{accent-color:var(--a);cursor:pointer}
+:focus-visible{outline:2px solid var(--a);outline-offset:3px}
+#scrub{flex:1 1 292px;gap:8px}
+#frame{min-width:80px;flex:1;width:130px}
+#counter{min-width:60px;text-align:center;color:var(--a);font-weight:600}
+#status,#loc{color:var(--a)}
+.note{margin:9px 0;gap:8px 18px}
+.ruler{gap:7px;margin-left:auto}
+.gradient{width:95px;height:10px;background:linear-gradient(90deg,#000,#fff);border-radius:2px;border:1px solid #617182}
+.rowhead{margin:15px 0 7px;gap:8px}
+.panels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+figure{min-width:0;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:#101d29}
+figure>div{padding:7px 10px;gap:4px;font-size:14px}
+figure span{font-size:12px;color:var(--muted);white-space:nowrap}
+canvas{display:block;background:black;width:100%;height:auto;aspect-ratio:5/4}
+#overview canvas{cursor:crosshair;touch-action:none}
+#overview canvas:focus-visible{outline-offset:-3px}
+#detail b{color:var(--a);font-weight:500;font-size:13px}
+footer{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+footer p+p{margin-top:6px}
+#static{color:#fbc37c}
+.pending{opacity:.52}
+@media(max-width:950px){.panels{grid-template-columns:repeat(2,minmax(0,1fr))}.ruler{margin-left:0}}
+@media(max-width:540px){.tools{gap:8px}.panels{gap:6px}figure>div{font-size:12px;padding:5px}figure span{font-size:11px}.flex{gap:6px}small,p,.note,.ruler{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>心脏超声 · 发散波重建对比</h1><span class="tag">离线浏览　/　高密度 DAS　/　研究用途</span></header>
+<div class="tools">
+<label class="flex">切面与序列 <select id="scan"></select></label>
+<div id="scrub" class="flex">
+<button id="prev" aria-label="上一帧">‹</button>
+<input type="range" aria-label="帧序号" id="frame" min="1" value="1" max="20">
+<button id="next" aria-label="下一帧">›</button>
+<output id="counter" for="frame"></output>
+</div>
+<label class="flex">动态范围 <select id="dr"><option value="60">60 dB · 标准</option><option value="80">80 dB · 弱回声</option></select></label>
+</div>
+<div class="note">
+<span id="status" role="status">正在载入本地帧…</span>
+<span id="static" hidden>近静止记录</span>
+<span id="peak"></span>
+<div class="ruler"><span id="floor">−60 dB</span><div class="gradient"></div>0 dB</div>
+</div>
+<div id="images">
+<div class="rowhead"><h2>扇区全图</h2><small>点击或拖动任意一幅图中的青色框，同步查看四种方法的同一部位。</small></div>
+<div class="panels" id="overview"></div>
+<div class="rowhead"><div class="flex"><h2>局部放大</h2><label>倍率 <select id="zoom"><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option><option value="12">12×</option></select></label>
+<button id="reset">重置选区</button></div><small id="loc"></small></div>
+<div class="panels" id="detail"></div>
+</div>
+<footer>
+<p>四幅图共用当前帧 MoCo31 包络峰值作为 0 dB。放大框上方读数为中心点相对该峰值的幅度，超出灰阶范围时保留数值。80 dB 模式可显示较弱回声，也会显示更多噪声。</p>
+<p>CF31 在相位补偿后按角度相干性加权，可能压低弱组织回声。温和加权取 MoCo31 与 CF31 复数图的等权平均。黑色区域也可能来自动态范围截断。图像显示按毫米等比例插值，放大倍率不代表物理分辨率的提升。</p>
+<p id="meta"></p>
+</footer>
+</main>
+<script>
+"use strict";
+const scans=__SCANS__;
+const el=id=>document.getElementById(id);
+const captions=[["三角度复合","3 DW"],["31 角相位补偿","MoCo31"],["温和加权","Soft31"],["相干性加权","CF31"]];
+const centers={x:-20,z:100}, span=170;
+let rec, signal, ticket=0, redrawToken=0;
+const clip=(v,a,b)=>Math.min(Math.max(v,a),b);
+const levels=new Float32Array(65536);
+for(let v=1;v<levels.length;v++)levels[v]=10**((v/256-160)/20);
+const panels=[[],[]];
+captions.forEach(([label,code],m)=>{
+  for(const idx of [0,1]){
+    const f=document.createElement("figure"), title=document.createElement("div");
+    const name=document.createElement("strong"), value=document.createElement(idx?"b":"span");
+    name.textContent=label;
+    value.textContent=idx?"—":code;
+    title.append(name,value);
+    const c=document.createElement("canvas");
+    c.width=400;c.height=320;
+    c.setAttribute("aria-label",label+(idx?"放大图":"全图，可点击定位或用方向键移动选区"));
+    if(!idx){
+      c.tabIndex=0;
+      c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);selectPoint(e,c)};
+      c.onpointermove=e=>{if(c.hasPointerCapture(e.pointerId))selectPoint(e,c)};
+      c.onkeydown=e=>{
+        const step=e.shiftKey?5:1;
+        if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
+        e.preventDefault();
+        place(centers.x+step*((e.key==="ArrowRight")-(e.key==="ArrowLeft")),
+              centers.z+step*((e.key==="ArrowDown")-(e.key==="ArrowUp")));
+      };
+    }
+    f.append(title,c);
+    el(idx?"detail":"overview").append(f);
+    panels[idx].push({c,ctx:c.getContext("2d",{alpha:false}),value});
+  }
+});
+function place(x,z){
+  const theta=clip(Math.atan2(x,z),rec.t0,rec.t1);
+  const r=clip(Math.hypot(x,z),rec.r0,rec.r1);
+  centers.x=r*Math.sin(theta);
+  centers.z=r*Math.cos(theta);
+  schedule(false);
+}
+function selectPoint(e,c){
+  const box=c.getBoundingClientRect();
+  place(((e.clientX-box.left)/box.width-.5)*span,(e.clientY-box.top)/box.height*span*.8);
+}
+function sample(x,z,offset){
+  const r=Math.hypot(x,z), a=Math.atan2(x,z);
+  if(r<rec.r0-1e-8 || r>rec.r1+1e-8 || a<rec.t0-1e-8 || a>rec.t1+1e-8)return 0;
+  const i=clip((r-rec.r0)*(rec.nr-1)/(rec.r1-rec.r0),0,rec.nr-1);
+  const j=clip((a-rec.t0)*(rec.na-1)/(rec.t1-rec.t0),0,rec.na-1);
+  const row=Math.min(Math.floor(i),rec.nr-2), col=Math.min(Math.floor(j),rec.na-2);
+  const p=offset+row*rec.na+col, f=i-row, g=j-col;
+  return (1-f)*((1-g)*levels[signal[p]]+g*levels[signal[p+1]])+
+         f*((1-g)*levels[signal[p+rec.na]]+g*levels[signal[p+rec.na+1]]);
+}
+function overlay(panel,idx,zoom){
+  const ctx=panel.ctx, w=panel.c.width,h=panel.c.height;
+  const ratio=w/panel.c.clientWidth, units=w/span*(idx?zoom:1);
+  ctx.putImageData(panel.image,0,0);
+  ctx.lineWidth=1.2*ratio;
+  ctx.strokeStyle="#78e2d0";
+  const x=idx?w/2:w/2+centers.x*units;
+  const z=idx?h/2:centers.z*units;
+  if(!idx)ctx.strokeRect(x-w/(2*zoom),z-h/(2*zoom),w/zoom,h/zoom);
+  ctx.beginPath();
+  const gap=idx?6:2;
+  for(const dir of [-1,1]){
+    ctx.moveTo(x+dir*gap*ratio,z);ctx.lineTo(x+dir*(gap+5)*ratio,z);
+    ctx.moveTo(x,z+dir*gap*ratio);ctx.lineTo(x,z+dir*(gap+5)*ratio);
+  }
+  ctx.stroke();
+  const length=idx?({2:10,4:5,8:2,12:2})[zoom]:20;
+  const px=length*units, x0=11*ratio, y0=h-13*ratio;
+  ctx.fillStyle="rgba(0,0,0,.58)";
+  ctx.fillRect(5*ratio,y0-12*ratio,px+68*ratio,21*ratio);
+  ctx.strokeStyle="#fff";ctx.fillStyle="#fff";
+  ctx.beginPath();ctx.moveTo(x0,y0-4*ratio);ctx.lineTo(x0,y0);
+  ctx.lineTo(x0+px,y0);ctx.lineTo(x0+px,y0-4*ratio);ctx.stroke();
+  ctx.font=(11*ratio)+"px sans-serif";
+  ctx.fillText(length+" mm",x0+px+6*ratio,y0+3*ratio);
+}
+function render(full){
+  if(!signal)return;
+  const zoom=Number(el("zoom").value), dr=Number(el("dr").value);
+  el("loc").textContent="中心 x "+centers.x.toFixed(1)+" mm　z "+centers.z.toFixed(1)+" mm　·　视野 "+
+    (span/zoom).toFixed(1)+" × "+(.8*span/zoom).toFixed(1)+" mm";
+  el("floor").textContent="−"+dr+" dB";
+  panels.forEach((row,idx)=>{
+    const w=5*clip(Math.ceil(row[0].c.clientWidth*(window.devicePixelRatio||1)/5),64,160),h=w*4/5;
+    const step=span/w/(idx?zoom:1);
+    const x0=(idx?centers.x:0)-w/2*step, z0=idx?centers.z-h/2*step:0;
+    row.forEach((p,m)=>{
+      const offset=m*rec.nr*rec.na;
+      if(!p.image||p.c.width!==w){
+        p.c.width=w;p.c.height=h;
+        p.image=p.ctx.createImageData(w,h);full=true;
+      }
+      if(idx||full){
+        const pixels=p.image.data;
+        let k=0;
+        for(let i=0;i<h;i++){
+          const z=z0+(i+.5)*step;
+          for(let j=0;j<w;j++){
+            const a=sample(x0+(j+.5)*step,z,offset);
+            const g=a>0?255*(1+20*Math.log10(a)/dr):0;
+            pixels[k++]=g;pixels[k++]=g;pixels[k++]=g;pixels[k++]=255;
+          }
+        }
+      }
+      if(idx){
+        const a=sample(centers.x,centers.z,offset);
+        p.value.textContent=a>0?(20*Math.log10(a)).toFixed(1)+" dB":"—";
+      }
+      overlay(p,idx,zoom);
+    });
+  });
+}
+let repaintAll=false;
+function schedule(full){
+  repaintAll=repaintAll||full;
+  if(redrawToken)return;
+  redrawToken=requestAnimationFrame(()=>{redrawToken=0;render(repaintAll);repaintAll=false});
+}
+let timer,active;
+function load(){
+  const key=++ticket;
+  rec=scans[Number(el("scan").value)];
+  const n=rec.slots.length;
+  el("frame").max=n;
+  const f=Number(el("frame").value);
+  el("prev").disabled=f<=1;el("next").disabled=f>=n;
+  el("counter").textContent=f+" / "+n;
+  el("static").hidden=!rec.static;
+  el("images").classList.add("pending");
+  el("status").textContent="正在载入…";
+  el("peak").textContent="";
+  el("meta").textContent="极坐标采样 "+rec.nr+" × "+rec.na+"　·　径向 "+rec.r0.toFixed(1)+"–"+rec.r1.toFixed(1)+
+    " mm　·　帧序由环形缓冲区推断　·　光标定位后可用方向键微调，按住 Shift 加速。";
+  signal=null;
+  clearTimeout(timer);
+  if(active)active.remove();
+  timer=setTimeout(()=>{
+    const tag=document.createElement("script");
+    active=tag;tag.dataset.ticket=String(key);
+    tag.src="./"+encodeURIComponent(rec.folder)+"/sector_"+String(f).padStart(2,"0")+".js";
+    tag.onload=tag.onerror=()=>{
+      tag.remove();
+      if(key===ticket&&!signal){
+        el("status").textContent="图像载入失败，请确认本页与各组 sector 文件保留原目录结构。";
+        for(const row of panels)for(const p of row)p.ctx.clearRect(0,0,p.c.width,p.c.height);
+      }
+    };
+    document.head.append(tag);
+  },40);
+}
+window.receiveSector=encoded=>{
+  if(Number(document.currentScript.dataset.ticket)!==ticket)return;
+  const raw=atob(encoded);
+  if(raw.length!==8*rec.nr*rec.na)throw new Error("Invalid sector frame");
+  const values=new Uint16Array(raw.length/2);
+  for(let i=0,j=0;i<values.length;i++,j+=2)values[i]=raw.charCodeAt(j)+256*raw.charCodeAt(j+1);
+  signal=values;
+  const f=Number(el("frame").value);
+  el("status").textContent=rec.label+"　·　第 "+f+" 帧　·　原始槽位 "+rec.slots[f-1];
+  el("peak").textContent="共用峰值 "+rec.peaks[f-1].toFixed(2)+"（相对单位）";
+  el("images").classList.remove("pending");
+  schedule(true);
+};
+scans.forEach((s,i)=>el("scan").add(new Option(s.label+(s.static?" · 近静止":""),i)));
+el("frame").oninput=load;
+el("prev").onclick=()=>{el("frame").stepDown();load()};
+el("next").onclick=()=>{el("frame").stepUp();load()};
+el("scan").onchange=()=>{el("frame").value=1;load()};
+el("zoom").onchange=()=>schedule(false);
+el("reset").onclick=()=>{el("zoom").value=4;place(-20,100)};
+el("dr").onchange=()=>schedule(true);
+window.addEventListener("resize",()=>schedule(true));
+load();
+</script>
+</body>
+</html>

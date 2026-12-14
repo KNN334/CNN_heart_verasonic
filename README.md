@@ -1,1 +1,564 @@
-# CNN_heart_verasonic
+# 从 Verasonics 实测 RF 提高心脏超声横向分辨能力
+
+[实测结果](#实测结果) · [点靶验证](#点靶验证) · [论文逐图复刻](#论文逐图复刻) · [复跑指南](#复跑指南) · [逐文件说明](#逐文件说明) · [方法与公式](#方法与公式) · [公开统计表](docs/data)
+
+项目从 Verasonics 通道射频信号（RF）重建心脏超声图像，研究相邻结构能否分得更开，同时检查弱回声、旁瓣和散斑追踪。复刻依据为 Lu 等人的 [Ultrafast Cardiac Imaging Using Deep Learning for Speckle-Tracking Echocardiography](https://doi.org/10.1109/TUFFC.2023.3326377)。论文用三次发散波发射实现高速成像。本项目还利用实测每帧已有的 31 次发射，比较不同接收孔径权重，优先考察实测图像细节。
+
+**建议先并排看等权接收与 Edge31。** 11 组动态实测序列的横向纹理自相关宽度均有下降，平均从 5.043 缩至 4.396 mm（−12.84%）。在 100 mm 深度的理想双点仿真中，首次满足分离判据的间距从 5.4 降至 4.6 mm。同时，模拟最高横向旁瓣从 −42.01 上升到 −19.21 dB，实测追踪相关性也略降。**当前证据支持横向细节有所改变，尚不能据此量化人体组织的真实分辨率增益。** 作者 CNN 在本批实测数据上也未显示出相对常规三角度复合的一致性优势。
+
+## 实测结果
+
+![实测 A4C 同帧等权、边缘加权与温和相干加权对照，含毫米坐标与局部放大](docs/figures/measured_detail.png)
+
+**图 A · 同一帧、同一增益。** 取按名称排序的第一组心尖四腔心（A4C）的推断首帧。上排是完整扇区，下排是青框内横坐标 −44 至 4 mm、深度 80 至 120 mm 的同一位置。三列均以当前帧 Edge31 峰值为 0 dB，显示范围为 60 dB。放大查看时，注意亮带边缘是否变窄，以及弱回声是否消失或出现重复结构。
+
+| 31 角相位补偿方案 | 横向纹理宽度 mm ↓ | 径向纹理宽度 mm ↓ | 弱回声变化 dB | 强回声变化 dB | 追踪 NCC ↑ | 与等权位移差 mm |
+|---|---:|---:|---:|---:|---:|---:|
+| MoCo31 · 等权接收 | 5.043 | 0.820 | 基线 | 基线 | 0.7650 | 基线 |
+| Edge31 · 提高外侧阵元权重 | 4.396 | 0.808 | +1.47 | −0.68 | 0.7488 | 0.2443 |
+| Edge + Soft · 再施加温和相干权重 | 4.204 | 0.795 | −3.35 | −3.30 | 0.7496 | 0.2459 |
+
+**样本范围。** 共 12 组、240 帧，A4C、心尖两腔心（A2C）、胸骨旁长轴（PLAX）和短轴（PSAX）各 3 组。PLAX-02 接近静止，只保留图像分析。上表统计其余 11 组、220 帧，按序列等权。209 个相邻帧对中，三种方法共用 53,761 个有效测点，先在每个帧对内取 NCC 中位数、位移差均值。记录数不等于独立受试者数。
+
+![11 组实测序列逐组纹理宽度与强弱回声变化](docs/figures/measured_metrics.png)
+
+**图 B · 逐组配对。** 左、中两图每条线代表一组，绿色为 3 组 A4C，其横向均值为 4.548、3.952、3.866 mm。右图每点为一组相对等权接收的振幅变化，分组依据为基线包络的下、上四分位。弱回声增亮也可能来自旁瓣或噪声。温和相干权重使横向纹理宽度较基线缩小 16.64%，同时压暗弱回声。等权孔径上直接用完整相干权重会使弱回声下降约 18.97 dB，因此查看器保留未经相干加权的对照。
+
+**如何使用这些数值。** 自相关反映局部纹理的尺度，也受组织、运动、噪声和非线性加权影响。例如等权三角度图的横向纹理宽度为 4.284 mm，比等权 31 角更小，单看它无法判断哪种重建更能分开两个结构。追踪或测量时应同时保留等权结果，避免将更亮、更暗或新增的边缘直接认作解剖结构。
+
+[等权接收逐组表](docs/data/uniform.csv) · [边缘接收逐组表](docs/data/edge.csv) · [跨孔径同帧配对](docs/data/paired.csv)。两张逐组表的 `weak_db` 等列比较各自孔径内的 CF 与 MoCo31。上表跨孔径的亮度、NCC 和位移差来自 `paired.csv`，三法共用同一掩膜。
+
+## 点靶验证
+
+![点扩散剖面、不同深度的横向主瓣及旁瓣、100 mm 深度双点凹陷](docs/figures/point_targets.png)
+
+**图 C · 独立于实测纹理的成像检验。** 用本项目探头几何合成静止点目标的通道 RF，复用实测延迟求和程序。a 显示 100 mm 深处的横向幅度剖面，b 显示 −6 dB 主瓣全宽，c 显示峰值旁瓣，d 显示两个同相等强点的中间凹陷。d 中越早越过 −6 dB 虚线，按本实验判据可分开的距离越小。
+
+| 两点深度 mm | 40 | 70 | 100 | 120 |
+|---|---:|---:|---:|---:|
+| 等权接收首次分离间距 mm | 2.2 | 3.8 | 5.4 | 6.4 |
+| 边缘接收首次分离间距 mm | 2.0 | 3.4 | 4.6 | 5.6 |
+
+在 100 mm 深处，等权、边缘、边缘加温和权重的单点横向主瓣全宽分别为 3.736、3.273、3.196 mm，轴向约为 0.352 mm，最高横向旁瓣分别为 −42.01、−19.21、−22.11 dB。固定接收孔径后，温和及完整相干加权均未进一步降低四个深度的双点阈值（搜索步长 0.2 mm）。主要的双点分离改善来自接收阵元权重。
+
+模型假设声速均匀、增益恒定、目标静止，忽略衰减、噪声、阵元指向性与有限发射孔径衍射。静止条件下直接用 `comp31`，无需估计运动相位。验证实际物理分辨率仍需同探头、同增益、不同深度的线靶或点靶采集，同时核验旁瓣和低对比目标。
+
+[等权单点](docs/data/uniform_psf_metrics.csv) · [边缘单点](docs/data/edge_psf_metrics.csv) · [等权双点](docs/data/uniform_psf_two_points.csv) · [边缘双点](docs/data/edge_psf_two_points.csv)
+
+## 论文逐图复刻
+
+图 1–2 根据方法重画，图 3–8 由本项目数据计算。图 A–C 与接收加权属于项目扩展。下文区分三种参考条件，即已知轨迹的仿真、已知转速的数字体模、仅有方法间对照的实测。
+
+### 图 1 与表 I · 复数网络
+
+```mermaid
+flowchart LR
+    I["三个角度的复数 IQ"] --> A["复卷积与 AMU<br/>64 通道"]
+    A --> B["复卷积与 AMU<br/>32 通道"]
+    B --> C["复卷积与 AMU<br/>16 通道"]
+    C --> D["四个并联尺度<br/>每支 2 通道"]
+    D --> E["拼接为 8 通道"]
+    E --> F["1×1 复卷积与 AMU<br/>一幅复数图"]
+```
+
+| 层 | 复卷积输出 → 幅度最大值单元 AMU 输出 | 论文表 I / 局部训练 | 作者发布模型 / 实测推理 |
+|---|---|---|---|
+| 1 | 256 → 64 | 3×3 | 5×3 |
+| 2 | 128 → 32 | 5×5 | 7×5 |
+| 3 | 64 → 16 | 9×9 | 9×7 |
+| 4 | 每支 8 → 2 | 11×11、13×13、15×15、17×17 | 17×9、15×9、13×7、11×7 |
+| 5 | 4 → 1 | 1×1 | 1×1 |
+
+网络输入必须是三幅复数 IQ。卷积保留图像尺寸，输出一幅复数重建图。作者 ONNX 与表 I 的卷积核存在差异，分别实现为 `released` 和 `paper`，[训练说明](training.md)列出参数量及权重核对。
+
+### 图 2 · 动态输入与冻结参考
+
+```mermaid
+flowchart TD
+    A["CAMUS 四腔心灰度与分割"] --> B["生成散射体与心肌运动轨迹"]
+    B --> C["三个发射时刻更新位置"]
+    B --> D["同一时刻冻结位置"]
+    C --> E["SIMUS 生成 RF · 解调与 DAS<br/>三个角度的复数输入"]
+    D --> F["SIMUS 生成 RF · 解调与 DAS<br/>31 角相干平均作为标签"]
+    E --> G["复数 CNN"]
+    G --> H["复数均方误差"]
+    F --> H
+    B --> J["用已知轨迹评估位移误差"]
+    G --> J
+```
+
+[仿真与划分](simulation.md)使用公开编号前 94 例的 1,932 帧半周期模板，按病例分为 56/19/19 例。每例前两帧各仿真一个 32×32 心肌图块，共 188 个配对样本。原文使用的 4,324 帧、入选名单与运动网格未完整取得。局部训练在第 624 轮早停，使用验证误差最低的第 604 轮。首轮试跑已查看同一测试集，以下统计用于探索。
+
+### 图 3–4 与表 II · 图像质量和运动误差
+
+![三个留出病例的三角度、局部 CNN、冻结 31 角重建](docs/figures/simulation_images.png)
+
+**图 3a。** 三行分别是第 76–78 例首帧，三列为常规三角度复合、局部训练 CNN 和冻结 31 角。各图独立峰值归一化，动态范围 60 dB。小图块仅覆盖局部心肌。
+
+![相同病例的 PSNR、SSIM 和 MEPE 配对比较](docs/figures/simulation_scores.png)
+
+**图 3b 与图 4 的总体比较。** 每条灰线连接同一留出病例。前两图越高越好，右图的运动误差越低越好。下表用本项目的 19 例、38 帧汇总，不能直接与论文全扇区数据合并。
+
+| 测试指标 | 常规三角度 | 局部 CNN | CNN 减常规的病例配对均值差与 95% 区间 |
+|---|---:|---:|---|
+| PSNR ↑ | 24.63 dB | 25.21 dB | +0.583 [0.063, 1.101] dB |
+| SSIM ↑ | 0.803 | 0.830 | +0.026 [0.006, 0.048] |
+| MEPE ↓ | 0.1039 mm | 0.0997 mm | −0.0043 [−0.0182, 0.0061] mm |
+
+![第一对测试帧三个重建方法的局部运动端点误差分布](docs/figures/simulation_motion.png)
+
+**图 4 的空间误差。** 第一对测试帧的 56 个共同测点按端点误差着色，色标限于 0–0.5 mm。全部 19 对合计 796 个共同点。冻结参考本身仍有 0.0853 mm 的追踪误差。CNN 仅 7/19 例的 MEPE 降低，差值区间跨零。两帧样本不能还原收缩末和舒张末的全周期比较。
+
+[训练记录](docs/data/training.json) · [逐帧图像指标](docs/data/test_frames.csv) · [逐例运动误差](docs/data/test_motion.csv) · [重采样结果](docs/data/evaluation.json)
+
+### 图 5–7 · 旋转圆盘
+
+![3、6、9、12 rad/s 的数字圆盘位移场和端点误差](docs/figures/disk_motion.png)
+
+**图 5a 与图 6 的数字实验。** 直径 100 mm 的散斑圆盘含四个无回声囊肿。上排显示示例散斑和稀疏绘制的位移箭头（×12），下排为端点误差，浅灰区域无有效估计。设定 0.25 mm 像素和 1/1500 s 帧间隔。
+
+![数字盘对比度、分布分离度、位移误差和角速度相对误差随转速变化](docs/figures/disk_curves.png)
+
+**图 5b–c 与图 7 的数字实验。** 每个角速度用五个散斑种子，曲线和阴影为均值与 ±1 个样本标准差。12 rad/s 时 MEPE 为 0.0140 mm，角速度相对误差 RAVE 为 1.03%。0 rad/s 的相对误差无定义。缺少原文实物旋转体模 RF，这里直接生成刚体旋转包络，仅验证追踪器和指标计算，无法比较三种成像方法的体模表现。
+
+[数字盘参数](docs/data/settings.json) · [五次重复](docs/data/replicates.csv) · [曲线数据](docs/data/curves.csv)
+
+### 图 8 · 实测心尖四腔心
+
+![实测 A4C 上排重建下排位移，三列分别为三角度、作者 CNN 和 31 角相位补偿](docs/figures/a4c_motion.png)
+
+**图 8a。** 第一组 A4C 推断首帧的 60 dB B 模式图和到下一帧的位移（箭头 ×4）。各图独立归一化。实测缺少心电触发、逐帧时间戳与心肌掩膜，箭头覆盖扇区内可追踪区域，不能指定为收缩末或舒张末。
+
+![三组 A4C 随推断帧次的 SSIM 和 MEPD 曲线](docs/figures/a4c_curves.png)
+
+**图 8b。** 实线为 3 组 A4C 均值，阴影为组间最小至最大值。横轴按推断帧号或帧对起始编号排列，未进行心动周期同步。实测四法共同有效测点合计 28,036 个（全部动态组），与图 B 的重建网格、方法集合和掩膜不同。
+
+| 数据与参考 | 常规三角度 SSIM | 作者 CNN SSIM | 常规三角度 MEPD | 作者 CNN MEPD |
+|---|---:|---:|---:|---:|
+| 作者单帧仿真，冻结 31 角 | 0.303 | 0.515 | 无帧对 | 无帧对 |
+| A4C 60 帧，相位补偿 31 角 | 0.343 | 0.222 | 0.395 mm | 0.459 mm |
+| A4C 60 帧，常规 31 角 | 0.356 | 0.218 | 0.438 mm | 0.510 mm |
+| 11 组动态实测，相位补偿 31 角 | 0.341 | 0.214 | 0.400 mm | 0.499 mm |
+
+作者单帧的 PSNR 从 16.73 提高至 20.03 dB。原示例输入和参考各自实部与虚部相同，按原值复跑。实测保留真实正交分量。另在 A4C 各组首帧试过倒序、共轭及匹配幅度，未扭转实测 SSIM 趋势。实测 31 角参考与三角度输入共用 RF，无法提供独立真值，不能由 MEPD 判定真实运动误差。
+
+[作者示例](docs/data/author_demo.json) · [实测逐组表](docs/data/summary.csv) · [组均值](docs/data/averages.json) · [输入敏感性](docs/data/sensitivity.csv) · [实测文件核验](docs/data/verification.json)
+
+## 复跑指南
+
+在仓库根目录使用 PowerShell 7。只复核本文的数字时，运行 `python verify_tables.py` 即可，Python 3.9 及以上，无需第三方依赖、原始数据或网络。该脚本从公开表格重新计算组均值、点靶阈值、仿真指标和数字圆盘曲线。要从 RF 重新计算实测指标，需要另备符合下述格式的记录。
+
+### 1. 建立主环境并运行公开实验
+
+```powershell
+git clone https://github.com/KNN334/CNN_heart_verasonic.git
+Set-Location CNN_heart_verasonic
+py -3.9 -m venv .venv
+$py = '.\.venv\Scripts\python.exe'
+& $py -m pip install -r requirements.txt
+& $py fetch_assets.py --only author
+& $py inference.py
+& $py psf_benchmark.py
+& $py psf_benchmark.py --edge
+& $py phantom.py
+& $py figures.py
+& $py -m unittest -v test_train test_tracking test_beamform test_psf_benchmark test_resolution_metrics test_enhance
+```
+
+作者示例写入 `results/author_demo.json` 和 `.npz`。点靶与数字盘不需要作者权重或私有 RF，默认生成图 C 和两张圆盘图到 `results/figures/`，格式为 PNG、PDF、SVG。点靶默认使用 CPU，有兼容的 CUDA 版 PyTorch 时可在两条命令各加 `--device cuda`。本次实测重建在 RTX 4060 上运行，作者 ONNX 推理使用 CPU。不同设备、库版本或随机性可能造成数值差异。无本地 A4C 时跳过一项设备记录集成测试。
+
+### 2. 有实测 RF 时优先运行分辨率实验
+
+创建 `原始数据/`，放入可授权使用的 MATLAB v7.3 文件，如 `scan01_A4C.mat`。文件名末尾按 `_A4C`、`_A2C`、`_PLAX`、`_PSAX` 识别切面。输入必须含 `RcvData{1}`、`Trans`、`TX`、`TW`、`Receive` 和 `P.endDepth` 等元数据。原论文对照还要 `ImgData{1}` 做设备几何核对。脚本只读 MAT，不调用 VSX。
+
+| 输入核对项 | 本批实测 | 对复刻的影响 |
+|---|---|---|
+| RF 缓冲区 | MATLAB 126976×128×20，通道 33–96，每次 2304 点 | 由 `Receive` 截取前 71424 行，得到 20×31×64×2304 |
+| 几何与频率 | 64 阵元，阵距 0.254 mm，中心 2.8 MHz，采样约 11.364 MHz | 论文体内实验为 0.3 mm、3 MHz、12 MHz |
+| 时序 | 31 次发射三角扫描 ±30°，按输入顺序取第 29、24、19 次 | 实际先发 +20°。按脚本间隔推算三次跨度 3 ms，论文用连续三次发射 |
+| 对照 | 同一帧的 31 角，保留有、无相位补偿两种 | 论文独立采集 32 角，50% 重叠 |
+| 缓冲区质量 | 约 0.92%–1.99% 的 RF 样本绝对值达到 16384 | 存在限幅风险，追踪排除 35 mm 内近场 |
+
+本机采集配置 `a3_2vFlashAngles.m` 描述发射角、接收缓存、事件和时序。配置的 300 帧、64 接收通道、每角预分配 4096 行与保存文件不同，离线计算以 MAT 元数据为准。异步设备图仅用于几何校验。其他探头或时序需先重核虚拟源、通道映射和 `TX.Delay`，不要直接套用这些参数。
+
+```powershell
+& $py enhance.py --resume
+& $py enhance.py --edge --resume
+& $py resolution_metrics.py
+& $py resolution_metrics.py --edge
+& $py compare_receive.py
+& $py view_dense.py
+& $py view_dense.py --edge
+& $py view_dense.py --verify
+& $py view_dense.py --edge --verify
+```
+
+两套重建应使用相同输入文件。可先给两条 `enhance.py` 加 `--pattern '*_A4C.mat'`，显存不足时用 `--block-rows 32`。`--resume` 跳过已有 NPZ 和配置的记录，更改算法或替换输入后应重新计算。结果目录与采集文件分开，同名派生文件会更新。240 帧的两套复数密集网格约占 6 GB，另需查看器和分析文件空间。
+
+| 本机入口 | 可查内容 |
+|---|---|
+| `results/aperture/index.html` | **优先查看**，四栏为等权、Edge31、Edge + Soft、Edge + CF，均以当帧 Edge31 峰值为基准 |
+| `results/resolution/index.html` | 等权孔径下的三角度、MoCo31、Soft31、CF31，均以当帧 MoCo31 峰值为基准 |
+| `results/{resolution,aperture}/<记录>/dense.npz` | `slot`、`radius_mm`、`theta_rad` 和 `standard/comp31/moco31/cf31` 四个复数数组，轴为帧、半径、角度。Soft31 按需计算 |
+| `results/aperture/paired.csv` | 两种增强相对同一等权参考的帧级结果，首帧无前驱，位移列留空 |
+
+用浏览器直接打开本机 HTML，可同步放大、移动取样位置、看毫米标尺及切换 60/80 dB。各帧参考峰值会变动，跨帧绝对增益不能从显示亮度读出。移动查看器时保留目录结构及 `sector_*.js`。这些本机文件包含图像或源记录名称。
+
+### 3. 实测 CNN 对照及运动分析
+
+完成第 1 步的作者资产下载并备好上述 MAT 后运行。生成中文概览图需要微软雅黑、黑体或 Noto Sans CJK。
+
+```powershell
+& $py run_all.py
+& $py figures.py --measured
+```
+
+`run_all.py` 顺次运行示例、实测重建、运动评估、输入敏感性、报告与校验。`--measured` 还需要第 2 步的两套密集重建、配对表和至少一组动态 A4C。用 `results/index.html` 看四法对照和追踪箭头。每组输出 `iq.npz`、`metadata.json`、`frames.csv` 和 `reconstruction.mat`，动态组另有 `pairs.csv` 和 `motion.npz`。MATLAB 在项目根目录运行 `view_reconstruction`，也可用 `view_reconstruction('results/scan01_A4C',8)` 指定记录及帧号。
+
+### 4. 重新训练局部 CNN
+
+```powershell
+py -3.12 -m venv .venv-sim
+$sim = '.\.venv-sim\Scripts\python.exe'
+& $sim -m pip install -r requirements-simulation.txt
+& $sim fetch_assets.py --only simulator
+& $sim -m unittest -v test_simulate test_camus_io
+```
+
+按 [simulation.md 的复跑步骤](simulation.md#复跑)下载 CAMUS、检查模板并仿真，用主环境运行训练和评估。`figures.py --camus` 单独重画局部图，绘图程序默认读取的训练输出目录为 `results/camus94_earlystop`，自定义输出时给绘图程序指定 `--camus-dir`。四部分数据都齐备后可用 `figures.py --full` 统一重画 10 张图。仅训练或生成数字体模不改写实测推理权重。
+
+## 逐文件说明
+
+表中数字对应论文公式，其他名称对应下面的推导。无独立数学模型的文件列出其数据处理或校验规则。
+
+| 文件 | 作用与输入输出 | 公式或依据 |
+|---|---|---|
+| [beamform.py](beamform.py) | 读取 RF、恢复时序、阵元延迟、基带插值、相位补偿、设备图核对 | 环形余弦相似度、虚拟声源、DAS、双扫向相关、接收权重 |
+| [enhance.py](enhance.py) | 从 RF 分块计算密集极坐标 IQ，保留四路复数结果 | 加权 DAS、CF、Soft31 |
+| [resolution_metrics.py](resolution_metrics.py) | 固定区域逐层计算纹理宽度、增益、运动一致性，按切面生成代号 | 归一化自相关、四分位增益、NCC、式 (10) |
+| [compare_receive.py](compare_receive.py) | 逐帧核对槽位和坐标，比较等权、边缘、边缘加温和三法 | 同一基线增益、共同测点 NCC、式 (10) |
+| [psf_benchmark.py](psf_benchmark.py) | 生成孤立点和两点 RF，输出剖面和分离阈值 | 高斯脉冲、−6 dB 宽度、旁瓣和中心凹陷 |
+| [view_dense.py](view_dense.py) | 编码四路显示幅度，生成并逐帧核验本机查看器 | 共用峰值的 20 log₁₀ 幅度，量化步长 1/256 dB |
+| [dense_template.html](dense_template.html) | 联动取样、标尺、缩放与动态范围 | 极坐标反变换与显示插值 |
+| [fetch_assets.py](fetch_assets.py) | 获取作者模型、演示 H5、许可和 PyMUST wheel | 固定版本、Git 对象散列及 SHA-256 |
+| [inference.py](inference.py) | 复数输入补边、ONNX 推理、裁剪、作者示例评估 | 复卷积与 AMU、B 模式、式 (3)–(4) |
+| [reconstruct.py](reconstruct.py) | 实测逐帧形成三角度、CNN、常规及相位补偿 31 角 | DAS、相干平均、相位补偿 |
+| [tracking.py](tracking.py) | 由线性包络得到两层窗口的位移、相关峰与有效性 | 归一化互相关与抛物线亚像素修正 |
+| [evaluate.py](evaluate.py) | 扇区扫描转换、SSIM、位移差和 MATLAB 导出 | 双线性插值、式 (4) SSIM、式 (10) |
+| [sensitivity.py](sensitivity.py) | 测试三角度顺序、复共轭与增益约定 | 取共轭、倒序、按示例与输入的平均模之比缩放再算 SSIM |
+| [report.py](report.py) | 统计序列均值、生成概览和逐帧图 | 图像独立峰值归一化、按组平均 |
+| [report_template.html](report_template.html) | 显示四法图像、曲线、槽号和位移 | 显示箭头 ×4，不更改位移数值 |
+| [view_reconstruction.m](view_reconstruction.m) | 在 MATLAB 查看导出的复数 IQ 和共同有效向量 | 幅度对数压缩、扇区转换和位移显示 |
+| [check_outputs.py](check_outputs.py) | 核验模型、原始记录清单、MAT 与 NPZ 一致性、PNG 完整性 | 重算 SSIM 与式 (10) |
+| [run_all.py](run_all.py) | 调度作者示例和实测 CNN 管线 | 按依赖顺序运行，无独立公式 |
+| [fetch_camus.ps1](fetch_camus.ps1) | 从固定镜像下载模板、标签、配置及许可 | 检查压缩流并写 SHA-256 清单 |
+| [camus_io.py](camus_io.py) | 解码 NIfTI、图像间距、帧率、标签 | 像素索引乘像素间距得到毫米坐标 |
+| [audit_camus.py](audit_camus.py) | 核验病例配对、分割、帧数与数据清单 | 散列与尺寸一致性、病例计数 |
+| [simulate.py](simulate.py) | 从模板构造散射体、时变心肌和冻结参考 | 式 (2)、轮廓插值、SIMUS 与复合 |
+| [train.py](train.py) | 病例隔离、两种复数网络、反向传播、保存最佳参数 | AMU、式 (1)、Adam 与早停 |
+| [evaluate_simulation.py](evaluate_simulation.py) | 检查已知轨迹、留出集图像、位移及病例配对重采样 | 式 (1)、(3)–(4)、(7)–(8) |
+| [phantom.py](phantom.py) | 合成旋转散斑、囊肿和噪声，评估已知刚体运动 | 式 (5)–(9)、旋转矩阵、角速度 |
+| [figures.py](figures.py) | 将上述 NPZ 和 CSV 绘成 10 张图 | 统一或独立峰值、病例均值、范围、样本标准差 |
+| [verify_tables.py](verify_tables.py) | 仅从公开表格复核正文主要结果 | 按序列等权、相对变化、双点阈值、重复均值 |
+
+| 测试文件 | 覆盖的计算 |
+|---|---|
+| [test_beamform.py](test_beamform.py) | 分数延迟聚焦、双扫向相移、环形顺序与本机首条 A4C 的设备对照 |
+| [test_enhance.py](test_enhance.py) | 分块及重叠、零能量 CF、孔径、圆盘角速度 |
+| [test_psf_benchmark.py](test_psf_benchmark.py) | 探头几何、主瓣宽度与旁瓣、角度相干性及单点聚焦 |
+| [test_resolution_metrics.py](test_resolution_metrics.py) | 高斯自相关的解析宽度、弱强分组、静止记录和共同测点 |
+| [test_tracking.py](test_tracking.py) | FFT 与直接相关、已知平移、掩膜、非有限值和无信号 |
+| [test_camus_io.py](test_camus_io.py) | NIfTI 顺序、间距、字节序、帧率和网格不一致 |
+| [test_simulate.py](test_simulate.py) | SIMUS 单点定位、分块求和、动态与冻结时刻、病例划分 |
+| [test_train.py](test_train.py) | 复数 AMU、网络梯度、病例隔离、检查点重载、学习率与早停 |
+
+[主环境依赖](requirements.txt)用于实测处理、推理、训练、数字盘与绘图。[仿真环境依赖](requirements-simulation.txt)用于 PyMUST 和 CAMUS。测试按环境分组运行。
+
+## 方法与公式
+
+式号沿用 Lu 等人的[论文](https://doi.org/10.1109/TUFFC.2023.3326377)。下文另列出本项目的时序推断、波束形成、相位补偿及追踪计算，便于复核实现。**动态仿真提供已知运动轨迹，冻结发射提供图像参考，实测数据仅能比较不同重建方法的一致性。**
+
+### 从接收缓冲区恢复 RF 序列
+
+[beamform.py](beamform.py) 的 `metadata` 和 `read_rf` 按 `Trans.Connector` 选择 64 个阵元，按 `Receive.startSample` 和 `endSample` 分割每个发射事件。一次发射占 2304 点，31 次共 71424 点。每个文件读出 20 个槽位，数组依次为槽位、发射、阵元、采样点。
+
+`order_rf` 每隔一次发射、每八个阵元抽取第 301–1950 个采样点，展平为槽位向量 $u_t$。令 $T$ 为槽位数，按零起点计算
+
+```math
+c_t=\frac{\langle u_t,u_{(t+1)\bmod T}\rangle}
+{\lVert u_t\rVert_2\lVert u_{(t+1)\bmod T}\rVert_2},
+\qquad
+t_0=(1+\arg\min_t c_t)\bmod T .
+```
+
+从 $t_0$ 起按环形顺序读取，最弱连接两侧的帧不做相邻帧追踪。原始文件缺少时间戳，首帧顺序属推断。若 $\min_t c_t>0.999$，该序列只评估图像。设备图像缓冲区异步更新，`check_display` 比较不同原始槽位的对数幅度相关性，仅用于排查时延和几何偏差。
+
+### 虚拟声源与延迟求和
+
+[beamform.py](beamform.py) 的 `metadata` 和 `DAS` 使用 mm、μs、MHz。声速 $c=1.54$ mm/μs，中心频率 $f_c=2.8$ MHz，波长 $\lambda=c/f_c$。第 $k$ 次发射的负焦距 $F_k$ 以波长计，偏转角为 $\alpha_k$。设阵元位置 $e_m=(x_m,0)$，像素 $p=(r\sin\theta,r\cos\theta)$。虚拟源 $s_k$ 和发射延迟基准 $d_k$ 为
+
+```math
+s_k=\lambda F_k(\sin\alpha_k,\cos\alpha_k),
+\qquad d_k=\min_m\lVert e_m-s_k\rVert_2 .
+```
+
+用 $(\lVert e_m-s_k\rVert_2-d_k)/\lambda$ 核对 `TX.Delay`。加入 `TW.peak` 对应的路程 $d_{\rm pk}=1.25048$ mm 后，零起点分数采样索引为
+
+```math
+\nu_{km}(p)=\frac{f_s}{c}
+\left(\lVert p-s_k\rVert_2-d_k+\lVert p-e_m\rVert_2+d_{\rm pk}\right).
+```
+
+采样频率 $f_s\approx11.364$ MHz，解调频率 $f_d\approx2.841$ MHz。对通道 RF 信号 $a_{km}[n]$ 用 FFT 构造解析信号，$\mathcal H$ 表示希尔伯特变换，$\omega_d=2\pi f_d/f_s$。在基带 $b_{km}$ 上做线性插值，恢复传播相位后对阵元等权平均，得到每次发射的复数图 $Q_k$。
+
+```math
+b_{km}[n]=(a_{km}[n]+\mathrm{i}\mathcal H\{a_{km}\}[n])e^{-\mathrm{i}\omega_d n}
+```
+
+```math
+Q_k(p)=\frac{1}{64}\sum_{m=1}^{64}
+\operatorname{interp}_{\rm lin}(b_{km},\nu_{km}(p))\,e^{\mathrm{i}\omega_d\nu_{km}(p)} .
+```
+
+[reconstruct.py](reconstruct.py) 的 `process` 按 $-20^\circ,0^\circ,+20^\circ$ 取第 29、24、19 次发射组成输入 $X$。按脚本时序推算，这三次发射跨度为 3 ms。常规三角度与常规 31 角复合均在取模前相干平均。
+
+```math
+Q_{\rm std}=\frac{Q_{29}+Q_{24}+Q_{19}}{3},
+\qquad Q_{31}=\frac{1}{31}\sum_{k=1}^{31}Q_k .
+```
+
+### 实测 31 角相位补偿对照
+
+`beamform.doppler_compound` 对上扫第 1–16 次和下扫第 17–31 次分别计算相邻发射相关，避开转向点。$\langle\cdot\rangle_s$ 表示扫向 $s$ 内相邻对的均值，星号为复共轭。$G$ 为高斯平滑，径向和角向标准差分别为 1.5、1.0 个像素。分母下限为 $10^{-12}$。
+
+```math
+R_s=\frac{G(\langle Q_{k+1}Q_k^*\rangle_s)}
+{\sqrt{G(\langle |Q_k|^2\rangle_s)\,G(\langle |Q_{k+1}|^2\rangle_s)}} .
+```
+
+两个扫向的角度增量相反，其相关乘积可部分抵消转向相位。以第 24 次零度发射为时间基准，低相干处保留原相位。
+
+```math
+\Delta\phi=
+\begin{cases}
+\tfrac12\arg(R_{\uparrow}R_{\downarrow}), & \sqrt{|R_{\uparrow}R_{\downarrow}|}\ge 0.3,\\
+0, & \text{otherwise}.
+\end{cases}
+\qquad
+Q_{\rm mc}=\frac{1}{31}\sum_{k=1}^{31} Q_k e^{-\mathrm{i}(k-24)\Delta\phi}.
+```
+
+该方法假设局部相位近似匀速变化。单次相移绝对值达到 $\pi/2$ 时可能混叠，且未校正包络平移。两种 31 角对照都与输入共享 RF，区别于论文独立采集的 32 角、50% 重叠运动补偿序列。
+
+### 动态输入与冻结参考
+
+[simulate.py](simulate.py) 的 `make_scene` 在 CAMUS 模板指定的局部扇区内按面积均匀布点，密度为每平方波长 10 个散射体。按论文式 (2)，散射体 $m$ 的反射系数由模板灰度 $I_m\in[0,255]$ 和独立标准正态变量 $\xi_m$ 决定。本项目取 $\gamma=0.5$。
+
+```math
+\mathrm{RC}_m=(I_m/255)^{1/\gamma}\xi_m,\qquad \xi_m\sim\mathcal N(0,1).
+```
+
+`contours` 和 `displacement` 以左室腔中心 $o_t$ 为原点，在 360 个方向估计心肌内、外半径 $a_t,b_t$。首帧径向距离为 $\rho$ 的散射体沿同一单位方向 $v$ 运动。壁内相对深度 $w$ 限于 $[0,1]$，位移按 mm 计。
+
+```math
+w=\operatorname{clip}\left(\frac{\rho-a_0}{\max(b_0-a_0,10^{-6})},0,1\right),
+\qquad
+\Delta p_t=o_t-o_0+v\left[(1-w)(a_t-a_0)+w(b_t-b_0)\right].
+```
+
+`positions` 在轮廓帧间线性插值，端点外推一个发射间隔。心肌反射系数固定，心肌外散射体位置固定、幅值随模板更新。`image_dw` 用 PyMUST SIMUS 生成 RF，再解调和波束形成。记其在角度 $\alpha$、散射体位置对应时刻 $t$ 的复数图为 $D_\alpha(t)$。`render_pair` 令 $\tau=1/3850$ s，以零度发射为时间中心，冻结参考的 31 次发射共用同一散射体分布。
+
+```math
+X_t=\left[D_{-20^\circ}(t-\tau),D_{0^\circ}(t),D_{+20^\circ}(t+\tau)\right],
+\qquad Y_t=\frac{1}{31}\sum_{j=0}^{30}D_{(-20+40j/30)^\circ}(t).
+```
+
+发射间隔 $\tau$ 决定同一输入内的运动，模板帧率决定相邻输出间的运动。每例取前两帧、每帧一个 32×32 图块。94 例按病例划分为训练 56、验证 19、测试 19 例。完整设置见 [simulation.md](simulation.md)。
+
+### 复数卷积与训练目标
+
+[train.py](train.py) 的 `ComplexBlock` 将实部 $A$、虚部 $B$ 分别送入两套带偏置的实卷积 $C_R,C_I$。`amu` 在每组四个通道内逐像素选择模最大的完整复数值，实部和虚部共用索引。
+
+```math
+Z=C_R(A)-C_I(B)+\mathrm{i}\,[C_R(B)+C_I(A)],
+\qquad
+\operatorname{AMU}(Z_1,\ldots,Z_4)=Z_{\arg\max_j |Z_j|^2}.
+```
+
+`CardiacCNN` 含五层复卷积，第四层拼接四个尺度，第五层以 $1\times1$ 卷积和 AMU 输出一幅复数图。按论文式 (1)，对每批 $B_s$ 个高 $H$、宽 $W$ 的样本，`epoch_loss` 计算逐像素复误差模平方的均值。
+
+```math
+\mathcal L(\vartheta)=\frac{1}{B_sHW}
+\sum_{b=1}^{B_s}\sum_p\left|f_\vartheta(X_b)(p)-Y_b(p)\right|^2,
+\qquad \widehat\vartheta=\arg\min_\vartheta\mathcal L(\vartheta).
+```
+
+`fit` 使用 Xavier 初始化、Adam、批量 16 和初始学习率 $10^{-4}$。验证误差连续 10 轮未下降则学习率减半，连续 20 轮未下降则停止，并恢复最佳验证权重。局部仿真训练采用表 I 的卷积核。实测推理由 [inference.py](inference.py) 的 `Reconstructor.predict` 调用作者发布的 ONNX 权重，沿深度末端和角度两侧对称扩展至 480×192，推理后裁回。两种模型的卷积核差异见 [training.md](training.md)。
+
+### 包络追踪与亚像素位移
+
+[evaluate.py](evaluate.py) 的 `Cartesian` 对线性包络 $|Q|$ 双线性插值，实测方格间距为 0.4 mm，仅追踪半径至少 35 mm 的扇区。局部仿真用 0.10 mm 方格，追踪后旋回探头坐标。对相邻帧模板窗 $A$ 和偏移 $d$ 的目标窗 $B_d$，[tracking.py](tracking.py) 的 `_ncc` 用 FFT 计算分子，以积分图计算局部方差。
+
+```math
+S(d)=\frac{\sum_p(A_p-\bar A)(B_{d,p}-\bar B_d)}
+{\sqrt{\sum_p(A_p-\bar A)^2\sum_p(B_{d,p}-\bar B_d)^2}} .
+```
+
+`track` 先用 33×33 窗、步长 16、搜索半径 8，再用 17×17 窗、步长 8、残差搜索半径 3，单位均为像素。细层以有效粗层位移的双线性插值取整为预测，缺失时从零开始。`_peak` 在整数峰两侧沿每个轴取 $S_-,S_0,S_+$，估计亚像素修正量
+
+```math
+\delta=\frac{S_+-S_-}{2(2S_0-S_--S_+)}.
+```
+
+峰值接近 1 时修正量设为零。排除峰值低于 0.5、搜索边界峰、零方差窗和掩膜外窗口。将预测、整数残差和亚像素修正相加，再乘方格间距，得到右向和深向为正的帧间位移，单位 mm。
+
+### 图像与运动指标
+
+**图像质量，论文式 (3) PSNR 与式 (4) SSIM。** `inference.bmode` 对每幅图独立归一化。动态范围为 60 dB，压缩后截断成 8 位灰度。全零图直接返回零。
+
+```math
+B(Q)=\left\lfloor255\,\operatorname{clip}
+\left(1+\frac{20}{60}\log_{10}\frac{|Q|}{\max_p|Q(p)|},0,1\right)\right\rfloor .
+```
+
+设 $U,V$ 为待评图和对照图，$N$ 为极坐标图像像素数，灰度峰值 $L=255$，除以 255 后等价取 $L=1$。PSNR 单位为 dB。`evaluate.compare` 对 $7\times7$ 窗的 SSIM 取均值，$\mu$ 为窗内均值，$\sigma^2$ 和 $\sigma_{UV}$ 为样本方差和协方差，$C_1=(0.01L)^2$，$C_2=(0.03L)^2$。
+
+```math
+\operatorname{PSNR}=20\log_{10}\frac{L}{\sqrt{N^{-1}\sum_p(U_p-V_p)^2}}
+```
+
+```math
+\operatorname{SSIM}_{\rm window}=
+\frac{(2\mu_U\mu_V+C_1)(2\sigma_{UV}+C_2)}
+{(\mu_U^2+\mu_V^2+C_1)(\sigma_U^2+\sigma_V^2+C_2)} .
+```
+
+仿真图像指标以冻结参考为对照。实测比较 SSIM 与位移差。独立峰值归一化削弱了绝对增益的影响，图像分数改善不保证复数 IQ 误差下降。
+
+**仿真运动误差，论文式 (7) EPE 与式 (8) MEPE。** [evaluate_simulation.py](evaluate_simulation.py) 的 `movement` 取测点 $i$ 周围最近 12 个心肌散射体的平均帧间位移 $m_i$，要求最远邻居在 0.55 mm 内。$P$ 是三角度常规复合、局部 CNN 和冻结参考均追踪成功且有已知轨迹的测点集合，$\hat m_i$ 为估计位移。
+
+```math
+\operatorname{EPE}_i=\lVert\hat m_i-m_i\rVert_2,
+\qquad
+\operatorname{MEPE}=\frac{1}{|P|}\sum_{i\in P}\operatorname{EPE}_i .
+```
+
+**实测位移差，论文式 (10)。** [evaluate.py](evaluate.py) 的 `evaluate` 对四种方法共同有效的测点集合 $P$ 计算平均端点差。$A$ 为三角度常规复合或作者 CNN，$R$ 为 31 角相位补偿或常规 31 角复合。
+
+```math
+\operatorname{MEPD}(A,R)=\frac{1}{|P|}\sum_{i\in P}
+\lVert\hat m_i^{A}-\hat m_i^{R}\rVert_2 .
+```
+
+MEPE 和 MEPD 均以 mm 计，先在单帧对内平均，再对有效帧对等权平均。实测按序列等权汇总。低相关点被剔除会使结果偏向易追踪区域。仿真方法差值由 `paired_difference` 在病例内先平均 CNN 减常规复合的差，再按病例有放回抽样 20,000 次，以第 2.5 和 97.5 百分位给出探索性区间。
+
+**数字体模，论文式 (5) CNR、式 (6) gCNR 与式 (9) RAVE。** 设 $c,b$ 分别表示无回声囊肿与背景，$p_c,p_b$ 为同一灰度分箱下归一化的概率质量，$\omega>0$ 为设定的旋转角速度，$\hat\omega$ 为圆盘内估计角速度的均值，两者单位均为 rad/s。
+
+```math
+\operatorname{CNR}=20\log_{10}\frac{|\mu_c-\mu_b|}{\sqrt{\sigma_c^2+\sigma_b^2}},
+\qquad \operatorname{gCNR}=1-\sum_j\min\{p_c(j),p_b(j)\}
+```
+
+```math
+\operatorname{RAVE}=\frac{|\hat\omega-\omega|}{\omega}.
+```
+
+CNR 单位为 dB，gCNR 和 RAVE 无量纲。本项目在已知转速的数字圆盘上计算这三项指标，具体掩膜和单位见下节。
+
+### 数字体模的已知运动
+
+[phantom.py](phantom.py) 将复高斯散斑经标准差 0.35 mm 的高斯核平滑，按旋转前的坐标逆向取样，再为两帧加入独立噪声。令 $p=(x,z)$ 为相对于盘心的位置，深度向下，$\Delta t=1/1500$ 秒，正转在屏幕上为顺时针。刚体真值为
+
+```math
+R(\psi)=\begin{pmatrix}\cos\psi&-\sin\psi\\\sin\psi&\cos\psi\end{pmatrix},
+\qquad m(p)=R(\omega\Delta t)p-p .
+```
+
+以 $d_i=(d_{x,i},d_{z,i})$ 表示追踪所得位移。排除距盘心小于 5 mm、囊肿内部和无效点，在剩余测点 $P$ 上计算
+
+```math
+\hat\omega=\frac{1}{|P|\Delta t}\sum_{i\in P}
+\operatorname{atan2}\left(x_i d_{z,i}-z_i d_{x,i},
+x_i(x_i+d_{x,i})+z_i(z_i+d_{z,i})\right).
+```
+
+每个囊肿取中心 3 mm 圆内为前景，距其中心 6–9 mm 的环为背景，以 8 位灰度的 256 个整数级分箱。表中 `rave_pct` 为 RAVE 乘 100，零转速留空。估计速度较小时，固定的亚像素偏差也会形成较大的相对误差。
+
+### 实测增强的孔径和角度相干权重
+
+以下为项目扩展。[enhance.py](enhance.py) 直接在半径 10–131.6 mm、间隔 0.1 mm、角度 ±37.5° 的 320 条线上从 RF 求和，获得 1217×320 的复数图。原 CNN 分支使用 308×160 网格。密集采样减少对显示插值的依赖，采样间距不能解释为点分辨率。每次计算 96 行，上下保留高斯滤波所需的重叠行，按物理间距换算平滑标准差。
+
+令 $q_{km}$ 为单通道插值并恢复传播相位后的信号。将阵元坐标除以最大绝对值，在 [beamform.py](beamform.py) 中改变接收权重，保持其均值为 1。
+
+```math
+u_m=\frac{x_m}{\max_j |x_j|},\qquad
+g_m=1-\eta\cos(\pi u_m),\qquad
+w_m=\frac{g_m}{64^{-1}\sum_j g_j},\qquad
+Q_k=\frac{1}{64}\sum_m w_m q_{km}.
+```
+
+$\eta=0$ 为等权，`--edge` 使用 $\eta=0.5$。这会增加外侧阵元对横向聚焦的贡献，也会改变旁瓣结构。对每套接收权重分别估计 $Q_{\rm mc}$。令 $P_Q$ 为 31 个角度的平均功率，构造角度相干因子
+
+```math
+P_Q=\frac{1}{31}\sum_k|Q_k|^2,\qquad
+\mathrm{CF}=\operatorname{clip}\left(\frac{|Q_{\rm mc}|^2}{P_Q},0,1\right).
+```
+
+```math
+Q_{\rm cf}=Q_{\rm mc}\sqrt{\mathrm{CF}},\qquad
+Q_{\rm soft}=\frac{Q_{\rm mc}+Q_{\rm cf}}{2}.
+```
+
+零功率处 CF 取零。Soft 相对同一接收孔径未加权的非零幅度最多衰减 $20\log_{10}2\approx6.02$ dB。这个界限不适用于跨孔径比较。显示时由 $r=\sqrt{x^2+z^2}$、$\theta=\operatorname{atan2}(x,z)$ 找到极坐标取样位置。
+
+### 纹理自相关宽度和回声变化
+
+[resolution_metrics.py](resolution_metrics.py) 对线性包络 $A=|Q|$ 先在完整扇区减去高斯背景（径向标准差 3 mm，角向标准差 $3/r$ 弧度）。再分别裁取 ±25° 内的半径区间 [45,65)、[65,90)、[90,115) mm。令 $H=A-G(A)$，在每个区域内令 $h=H-\overline H$。以 $\ell$ 表示毫米位移，$\Omega_\ell$ 为平移后重合的样本对集合。
+
+```math
+\rho(\ell)=\frac{\sum_{(i,j)\in\Omega_\ell} h_i h_j}
+{\sqrt{\sum_{(i,j)\in\Omega_\ell}h_i^2\sum_{(i,j)\in\Omega_\ell}h_j^2}},\qquad
+W=2\inf\{\ell>0:\rho(\ell)\le0.5\}.
+```
+
+径向步距为 $\Delta r$，横向按每行的弧长步距 $r\Delta\theta$ 换算。补零 FFT 得线性自相关，横向将各行点积和重叠能量分别插值到相同物理位移再汇总，首次跨越 0.5 时线性插值。三个深度层、各帧、各记录逐级等权。相对缩小率用组平均宽度计算。
+
+```math
+D=100\left(1-\frac{\overline W_{\rm variant}}{\overline W_{\rm base}}\right)\%,\qquad
+G_S=\operatorname{median}_{p\in S}
+\left[20\log_{10}\frac{A_{\rm variant}(p)}{A_{\rm base}(p)}\right].
+```
+
+$S$ 为基线非零包络最低或最高四分位的像素。各层各帧先取中位数，再逐级等权平均。[compare_receive.py](compare_receive.py) 固定等权 MoCo31 为基线，对齐两种接收孔径的坐标和原始槽号，所有方法都追踪成功才纳入该帧对的位移比较。
+
+### 单点响应和双点分离
+
+[psf_benchmark.py](psf_benchmark.py) 使用与实测相同的阵元几何和发射方向，设 $t_0$ 为目标按 DAS 路径到达接收阵元的时刻。用标称 1.82–3.78 MHz 频带构造高斯调制脉冲，$B_f=1.96$ MHz 为 −6 dB 全带宽。
+
+```math
+a(t)=\cos(2\pi f_c(t-t_0))\exp\left[-\frac{(t-t_0)^2}{2\sigma_t^2}\right],
+\qquad \sigma_t=\frac{\sqrt{-2\ln(10^{-6/20})}}{\pi B_f}.
+```
+
+单点包络 $A$ 除以剖面峰值得 $a_n$。以峰两侧最近的幅度 $10^{-6/20}$ 交叉点之差为主瓣全宽，交叉点用线性插值。主峰两侧最近的局部极小值之外，取最高局部峰相对主峰的分贝值。数值极值要求突出度至少为峰值的 0.0001。没有可辨旁瓣时留空。令 $\mathcal S$ 表示候选旁瓣峰位置。
+
+```math
+W_{-6}=x_R-x_L,\qquad
+\mathrm{PSL}=20\log_{10}\left(\max_{x\in\mathcal S}a_n(x)\right).
+```
+
+双点实验在波束形成前直接相加两路 RF。以同深度、间距 $d$ 的两个目标为中心，在各自左右 $d/4$ 的窗口内取峰值 $P_-,P_+$。令 $A_d(0)$ 为中点包络，测试间距依次为 1.0、1.2、…、10.0 mm。
+
+```math
+V(d)=20\log_{10}\frac{A_d(0)}{\min(P_-,P_+)},\qquad
+d_{\rm first}=\min\{d:V(d)\le-6\ \mathrm{dB}\}.
+```
+
+报告的是首次通过判据的离散测试间距。非线性加权的响应随场景而变，孤立点主瓣变窄不保证相邻回声始终可分。
+
+## 来源、使用范围与隐私
+
+- **原文与模型**　Lu 等，[IEEE TUFFC 论文](https://doi.org/10.1109/TUFFC.2023.3326377)。[作者发布仓库的固定版本](https://github.com/Jingfeng-LU/Deep-Ultrafast-Echocardiography/tree/57e5ef4ba302fcf144c024d9c693f4817d6d1c08)采用 [MIT 许可](https://github.com/Jingfeng-LU/Deep-Ultrafast-Echocardiography/blob/57e5ef4ba302fcf144c024d9c693f4817d6d1c08/LICENSE)。作者资产由下载脚本另取并校验，本文未转载论文图版。
+- **CAMUS**　S. Leclerc, E. Smistad, J. Pedrosa, A. Østvik et al., [Deep Learning for Segmentation Using an Open Large-Scale Dataset in 2D Echocardiography](https://doi.org/10.1109/TMI.2019.2900516), IEEE Transactions on Medical Imaging 38(9), 2198–2210 (2019)。[数据使用条款](https://huggingface.co/datasets/miyuki17/CAMUS_public/blob/488258e999a75b6a8dc4bc7b24f3d271a6fd758b/LICENSE_TERMS.md)限非商业科学研究。本项目从灰度和分割生成局部散射体、仿真图和统计图，相关 CAMUS 衍生图表按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 共享。
+- **物理仿真**　[PyMUST 0.1.9](https://pypi.org/project/pymust/0.1.9/) 提供 SIMUS、RF 解调和 DAS，软件许可随原始 wheel 获取。
+- **实测发布范围**　仅提供去除源记录名的分析图和指标，不提供原始 MAT、完整序列、设备采集脚本、论文 PDF、CAMUS 原始文件、下载缓存和训练权重。本机运行产生的报告可能含源文件名和实测图像，分享前需逐项核查。本项目供离线科研分析，不用于临床诊断。

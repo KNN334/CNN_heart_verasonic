@@ -1,0 +1,9 @@
+# Offline reconstruction and the model training tests. Python 3.9.
+numpy==1.26.4
+scipy==1.13.1
+scikit-image==0.19.2
+h5py==3.12.1
+torch==2.6.0
+onnxruntime==1.19.2
+Pillow>=8.2,<12
+matplotlib==3.8.4

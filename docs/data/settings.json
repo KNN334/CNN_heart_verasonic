@@ -1,0 +1,48 @@
+{
+  "experiment": "Synthetic disk, envelope tracking only. No experimental RF or imaging comparison.",
+  "coordinates": "mm relative to disk center, x right, z down, clockwise positive",
+  "radius_mm": 50.0,
+  "step_mm": 0.25,
+  "start_s": 0.06,
+  "dt_s": 0.0006666666666666666,
+  "seeds": [
+    101,
+    102,
+    103,
+    104,
+    105
+  ],
+  "example_seed": 101,
+  "initial_cyst_centers_mm": [
+    [
+      0.0,
+      -24.0
+    ],
+    [
+      24.0,
+      0.0
+    ],
+    [
+      0.0,
+      24.0
+    ],
+    [
+      -24.0,
+      0.0
+    ]
+  ],
+  "cyst_radius_mm": 4.0,
+  "core_radius_mm": 3.0,
+  "background_annulus_mm": [
+    6.0,
+    9.0
+  ],
+  "psf_gaussian_sigma_mm": 0.35,
+  "field_oversampling": 2,
+  "independent_noise_sd_per_quadrature": 0.05,
+  "dynamic_range_db": 60.0,
+  "contrast": "Frame 0, 8-bit B-mode, 256 histogram bins. Equal weight for four cysts.",
+  "tracking": "Linear envelope. Full disk window support, centers in tissue at radius >=5 mm.",
+  "coverage": "Valid vectors / eligible tissue centers including the rim.",
+  "aggregation": "Mean and sample SD across seeds. RAVE undefined for zero speed."
+}

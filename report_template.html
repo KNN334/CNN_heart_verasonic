@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>心脏发散波成像 · 离线复刻</title>
+<style>
+:root{color-scheme:light;--ink:#10273f;--muted:#455c70;--teal:#006e66;--line:#d7e0e5}
+body{background:#f2f6f8;color:var(--ink);font:16px/1.7 "Microsoft YaHei",system-ui,sans-serif;margin:0}
+main{width:min(94%,1460px);margin:36px auto 70px}
+header,section,footer{margin:0 auto 24px}
+h1{font-size:clamp(24px,3vw,38px);margin:6px 0;line-height:1.4}
+h2{font-size:22px;margin:0 0 12px}
+p{margin:8px 0;color:var(--muted)}a{color:var(--teal);text-underline-offset:4px}
+b,.green{color:var(--teal)}.eyebrow{color:var(--teal);font-size:14px;font-weight:bold;letter-spacing:1.4px}
+section{padding:22px 24px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.bar,footer,.links{display:flex;align-items:center;gap:12px 18px;flex-wrap:wrap}
+.bar{margin-bottom:14px}.spacer{flex:1}select,button{font:inherit;color:var(--ink);background:white;border:1px solid #b2c3d0;border-radius:6px;padding:6px 12px;cursor:pointer}
+#play{background:var(--teal);color:white;border-color:var(--teal);min-width:84px}
+input{accent-color:var(--teal)}input[type=range]{flex:1;min-width:130px;cursor:pointer}
+.images{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#03090e;border-radius:8px;gap:1px;overflow:hidden}
+.tile{background:#000;color:#f8fbff;text-align:center;padding-top:10px;font-size:15px;}
+canvas,img{width:100%;height:auto;display:block}
+.num,td,th{font-variant-numeric:tabular-nums;white-space:nowrap}#status{min-width:156px}
+.help,.links,footer{font-size:14px;color:var(--muted)}.links{border-top:1px solid var(--line);padding-top:12px;margin-top:16px}
+table{border-collapse:collapse;width:100%;text-align:right;font-size:15px}
+.scroll{overflow-x:auto}td,th{padding:8px 16px;border-bottom:1px solid #e5ebef}
+th{font-size:14px;color:var(--muted);background:#f6f9fa}
+th:first-child,td:first-child{text-align:left}
+.bold{color:var(--teal);font-weight:600}
+#current{margin-top:16px}tr:last-child td{border:0}
+.demo{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;background:black;color:white;padding-top:10px;font-size:15px}
+#explain{color:#864019}
+@media(max-width:880px){.images{grid-template-columns:repeat(2,minmax(0,1fr))}section{padding:14px}td,th{padding:6px 10px}.bar{gap:10px}.tile,.demo{font-size:13px}}
+</style>
+<main>
+<header>
+<div class="eyebrow">VERASONICS　 /　 离线研究记录　 /　 LU 等，2023</div>
+<h1>心脏发散波重建与散斑追踪</h1>
+<p id="totals"></p>
+</header>
+<section>
+<div class="bar">
+<label>序列　<select id="scan" aria-label="选择实测序列"></select></label>
+<span class="num" id="status"></span><div class="spacer"></div>
+<label><input type="checkbox" id="vectors" checked> 显示共同有效位移</label>
+<span id="n" class="help"></span>
+</div>
+<div class="images">
+<div class="tile">常规复合 · 3 角<canvas></canvas></div>
+<div class="tile">复数 CNN · 3 角<canvas></canvas></div>
+<div class="tile">常规复合 · 31 角<canvas></canvas></div>
+<div class="tile">相位补偿 · 31 角<canvas></canvas></div>
+</div>
+<div class="bar" style="margin:16px 0 6px">
+<button id="play">播放</button><button id="prev" aria-label="上一帧">‹</button>
+<input type="range" min="1" value="1" id="frame" aria-label="选择帧">
+<button id="next" aria-label="下一帧">›</button>
+<span class="help">5 帧/秒慢放 · 无实测时间戳</span>
+</div>
+<p class="help">各图按自身峰值显示 60 dB。青色箭头表示从当前帧到下一帧的位移，长度放大 4 倍。<span id="extent"></span></p>
+<p id="explain"></p>
+<div class="scroll"><table id="current">
+<thead><tr><th>当前序列</th><th>本帧 SSIM ↑</th><th>本帧至下帧 MEPD ↓</th><th>序列平均 SSIM</th><th>序列平均 MEPD</th></tr></thead>
+<tbody id="scores"></tbody></table></div>
+<div class="links">
+<span>本序列</span><a id="mat">MATLAB 结果</a><a id="frames">逐帧 SSIM</a><a id="pairs">相邻帧位移指标</a><a id="meta">采集参数与推断帧序</a>
+</div>
+</section>
+<section>
+<h2>实测数据的一致性</h2>
+<p>以同一批原始数据生成的 31 角相位补偿图为对照。结构相似性（SSIM）越高，图像越接近。位移端点平均差（MEPD）越小，追踪向量越接近。两者都无法确定真实心肌运动误差。</p>
+<div class="scroll"><table>
+<thead><tr><th>范围</th><th>常规 SSIM ↑</th><th>CNN SSIM ↑</th><th>常规 MEPD ↓</th><th>CNN MEPD ↓</th></tr></thead>
+<tbody id="groups"></tbody></table></div>
+<p class="help">每组内对帧或帧对取均值，再对序列等权平均。动态组仅含已计算帧间位移的序列。四腔心（A4C）与论文体内实验的切面相同。文件数未换算为受试者数。</p>
+<p id="events"></p>
+<div class="links"><a href="summary.csv">各组明细</a><a href="sensitivity.csv" id="sensitivity">输入敏感性</a><a href="overview.png">结果概览图</a></div>
+</section>
+<section>
+<h2>作者公开示例的单帧校验</h2>
+<div class="demo"><span>常规复合 · 3 角</span><span>复数 CNN · 3 角</span><span>冻结参考 · 31 角</span></div>
+<img src="author_demo.png" alt="作者单帧示例的三种重建">
+<p id="demotext"></p>
+<p class="help"><span id="iqnote"></span>这里只计算单帧指标，无法代表论文 19 例测试集的平均表现。未用本地实测帧重新训练网络。</p>
+</section>
+<!--CAMUS-->
+<footer>仅供离线研究　·　原始数据及所有图像保存在本地 <span class="spacer"></span>
+<a href="../README.md">复刻说明</a> <a href="../training.md" id="trainlink">训练说明</a> <a href="author_demo.json">示例指标</a></footer>
+</main>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id);
+let seq, k=0, timer=null, generation=0;
+const canvases=Array.from(document.querySelectorAll('canvas'));
+const fmt=(v,u='')=>v==null?'—':Number(v).toFixed(3)+u;
+const row=(cells,em=false)=>'<tr'+(em?' class="bold"':'')+'>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+data.records.forEach((r,i)=>{
+ const s=r.summary;
+ el('scan').add(new Option(s.scan+(s.near_static?'（近静止）':''),String(i)));
+});
+const methods=['standard','cnn'];
+const cols=(s,suffix,u='')=>methods.map(m=>fmt(s[m+suffix],u));
+const counts=data.counts;
+el('totals').textContent=counts.all.scans+' 组实测序列，共 '+counts.all.frames+' 帧。'+counts.dynamic.scans+' 组进入运动分析，共 '+counts.dynamic.pairs+' 对相邻帧。';
+el('sensitivity').hidden=!data.sensitivity;
+el('trainlink').hidden=!data.training;
+for(const [id,name] of [['a4c','动态 A4C'],['dynamic','动态序列'],['all','全部序列']]){
+ if(!counts[id].scans || (id==='all' && counts.dynamic.scans))continue;
+ const label=name+' · '+counts[id].scans+' 组 / '+counts[id].frames+' 帧';
+ const a=data.averages[id];
+ el('groups').innerHTML+=row([label,...cols(a,'_ssim_vs_moco31'),...cols(a,'_mepd_mm_vs_moco31',' mm')],id==='a4c');
+}
+const d=data.demo;
+if(d.input_real_equals_imag && d.reference_real_equals_imag)
+ el('iqnote').textContent='作者提供的这组输入和参考图各自的实部与虚部逐点相等，按原样推理。';
+el('demotext').textContent='相对于冻结时刻的 31 角参考，常规三角度复合与 CNN 的 PSNR 分别为 '+d.standard.psnr_db.toFixed(2)+' 和 '+d.cnn.psnr_db.toFixed(2)+' dB，SSIM 分别为 '+fmt(d.standard.ssim)+' 和 '+fmt(d.cnn.ssim)+'。';
+function arrow(ctx,x,y,u,v){
+ const a=Math.atan2(v,u), l=Math.min(3,Math.hypot(u,v)*0.45);
+ ctx.moveTo(x,y); ctx.lineTo(x+u,y+v);
+ for(const q of [-.55,.55]){
+  ctx.moveTo(x+u,y+v);ctx.lineTo(x+u-l*Math.cos(a+q),y+v-l*Math.sin(a+q));
+ }
+}
+function show(n){
+ const s=seq.summary, g=++generation;
+ k=(n+s.frames)%s.frames;
+ const f=seq.frames[k], p=seq.pairs[k];
+ el('frame').value=k+1;
+ el('status').textContent='第 '+(k+1)+' / '+s.frames+' 帧　RF 槽 '+f.rf_slot;
+ el('n').textContent=p?p.common_vectors+' 个共同测点':(s.near_static?'近静止 · 未追踪':'无相邻帧对');
+ el('vectors').disabled=!p;
+ el('explain').textContent=s.near_static?'这组相邻 RF 的最小余弦相似度为 '+Number(s.min_rf_cosine).toFixed(6)+'，已标为近静止。保留图像，未作运动分析。':(!p?'末帧没有后续观测，不与首帧配对。':'');
+ el('scores').innerHTML=methods.map((m,i)=>{
+   const sk=m+'_ssim_vs_moco31', mk=m+'_mepd_mm_vs_moco31';
+   return row([i?'复数 CNN':'常规 3 角',fmt(f[sk]),fmt(p?.[mk],' mm'),fmt(s[sk]),fmt(s[mk],' mm')],i);
+ }).join('');
+ const im=new Image(),[w,h]=seq.size;
+ im.onload=()=>{
+   if(g!==generation)return;
+   canvases.forEach((c,i)=>{
+    c.width=w*2; c.height=h*2;
+    const ctx=c.getContext('2d');ctx.scale(2,2);
+    ctx.drawImage(im,w*i,0,w,h,0,0,w,h);
+    if(p && el('vectors').checked){
+     ctx.beginPath();
+     for(const v of seq.vectors[k])arrow(ctx,v[0],v[1],4*v[2+2*i],4*v[3+2*i]);
+     ctx.lineWidth=2;ctx.strokeStyle='rgba(0,25,34,.6)';ctx.stroke();
+     ctx.lineWidth=1;ctx.strokeStyle='#49ffde';ctx.stroke();
+    }
+   });
+ };
+ im.onerror=()=>{if(g===generation)el('explain').textContent='无法加载图像，请保留报告与各序列子目录的相对位置。'};
+ im.src=encodeURIComponent(s.scan)+'/bmode_'+String(k+1).padStart(2,'0')+'.png';
+}
+function stop(){clearInterval(timer);timer=null;el('play').textContent='播放'}
+function select(){
+ stop(); seq=data.records[Number(el('scan').value)];
+ el('frame').max=seq.summary.frames;
+ for(const id of ['prev','next','play','frame'])el(id).disabled=seq.summary.frames<2;
+ el('extent').textContent='扇区径向范围 '+seq.radii.map(r=>r.toFixed(1)).join('–')+' mm。追踪时剔除径向距离不足 35 mm 的区域。';
+ el('events').textContent='当前序列每帧从 31 次发射中抽取第 '+seq.events.join('、')+' 次，按 −20°、0°、+20° 输入模型。实际发射间隔无法由帧序推断。这里采用同帧 31 角相位补偿，论文使用独立的 32 角方案。';
+ for(const [id,path] of Object.entries({mat:'reconstruction.mat',meta:'metadata.json',frames:'frames.csv',pairs:'pairs.csv'})){
+   el(id).href=encodeURIComponent(seq.summary.scan)+'/'+path;
+ }
+ el('pairs').hidden=!seq.summary.pairs;
+ show(0);
+}
+el('scan').onchange=select;
+el('vectors').onchange=()=>show(k);
+el('frame').oninput=e=>{stop();show(Number(e.target.value)-1)};
+el('prev').onclick=()=>{stop();show(k-1)};
+el('next').onclick=()=>{stop();show(k+1)};
+el('play').onclick=()=>{
+ if(timer){stop();return}
+ if(k===seq.summary.frames-1)show(0);
+ el('play').textContent='暂停';
+ timer=setInterval(()=>{show(k+1);if(k===seq.summary.frames-1)stop()},200);
+};
+select();
+</script>
+</html>

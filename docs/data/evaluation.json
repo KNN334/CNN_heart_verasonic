@@ -1,0 +1,106 @@
+{
+  "audit": {
+    "cases": {
+      "train": 56,
+      "val": 19,
+      "test": 19
+    },
+    "frames": {
+      "train": 112,
+      "val": 38,
+      "test": 38
+    },
+    "pairs_of_iq": 188,
+    "mean_myocardial_step_mm": 0.003363777900993975,
+    "rc_constant": true,
+    "consecutive_positions_and_prf_checked": true
+  },
+  "architecture": "paper",
+  "best_epoch": 604,
+  "paired_cnn_minus_standard": {
+    "mse": {
+      "cases": 19,
+      "mean": 52900.15604440789,
+      "improved_cases": 10,
+      "percentile_95": [
+        -123727.3101639597,
+        331581.4244294817
+      ]
+    },
+    "psnr_db": {
+      "cases": 19,
+      "mean": 0.5828095295733966,
+      "improved_cases": 12,
+      "percentile_95": [
+        0.06347233421304561,
+        1.1013325182304186
+      ]
+    },
+    "ssim": {
+      "cases": 19,
+      "mean": 0.026411211525699686,
+      "improved_cases": 11,
+      "percentile_95": [
+        0.005969290349921786,
+        0.04815030746842434
+      ]
+    },
+    "mepe_mm": {
+      "cases": 19,
+      "mean": -0.00426479192725842,
+      "improved_cases": 7,
+      "percentile_95": [
+        -0.0181634171508531,
+        0.006123393833367689
+      ]
+    }
+  },
+  "bootstrap_case_draws": 20000,
+  "bootstrap_seed": 42,
+  "test_frames": 38,
+  "adjacent_pairs": 19,
+  "usable_pairs": 19,
+  "common_vectors": 796,
+  "metrics": {
+    "standard_mse": {
+      "mean": 1154171.2354029606,
+      "sd": 1174371.7561275945
+    },
+    "standard_psnr_db": {
+      "mean": 24.627619528498062,
+      "sd": 2.2119856178888786
+    },
+    "standard_ssim": {
+      "mean": 0.8031812910799703,
+      "sd": 0.09330116511360217
+    },
+    "cnn_mse": {
+      "mean": 1207071.3914473683,
+      "sd": 1586961.3084745742
+    },
+    "cnn_psnr_db": {
+      "mean": 25.210429058071462,
+      "sd": 2.103015009584906
+    },
+    "cnn_ssim": {
+      "mean": 0.8295925026056697,
+      "sd": 0.08248166342682725
+    },
+    "standard_mepe_mm": {
+      "mean": 0.10394284278305112,
+      "sd": 0.06235964581618969
+    },
+    "cnn_mepe_mm": {
+      "mean": 0.09967805085579269,
+      "sd": 0.04401024477406916
+    },
+    "reference_mepe_mm": {
+      "mean": 0.08531734329910394,
+      "sd": 0.04249844280634607
+    }
+  },
+  "tracking_grid_mm": 0.1,
+  "max_truth_neighbor_mm": 0.55,
+  "truth_neighbors": 12,
+  "scope": "Polar patch images, independent 60 dB peaks. Mean across valid frame pairs for MEPE."
+}

@@ -1,0 +1,20 @@
+{
+  "reference": "Author demo, one simulated frame, frozen 31-DW compounding",
+  "evaluation": "60 dB B-mode, independent image peaks, uint8 / 255, full polar grid, 7x7 SSIM",
+  "shape": [
+    400,
+    160
+  ],
+  "input_real_equals_imag": true,
+  "reference_real_equals_imag": true,
+  "provider": "CPUExecutionProvider",
+  "inference_seconds": 1.1902899999999998,
+  "standard": {
+    "psnr_db": 16.730113711636637,
+    "ssim": 0.30320711038384635
+  },
+  "cnn": {
+    "psnr_db": 20.031612605822335,
+    "ssim": 0.5145898760373017
+  }
+}

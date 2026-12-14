@@ -1,0 +1,5 @@
+# Python 3.12. Run fetch_assets.py --only simulator before importing simulate.
+numpy==1.26.4
+scipy==1.13.1
+matplotlib==3.8.4
+threadpoolctl==2.2.0

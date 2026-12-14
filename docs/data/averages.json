@@ -1,0 +1,35 @@
+{
+  "a4c": {
+    "standard_ssim_vs_moco31": 0.34327087104591403,
+    "standard_ssim_vs_comp31": 0.35586967009929876,
+    "cnn_ssim_vs_moco31": 0.22231788216696893,
+    "cnn_ssim_vs_comp31": 0.21848896963977257,
+    "comp31_ssim_vs_moco31": 0.8116042357422298,
+    "standard_mepd_mm_vs_moco31": 0.39513570070266724,
+    "standard_mepd_mm_vs_comp31": 0.4377651909987132,
+    "cnn_mepd_mm_vs_moco31": 0.4591020842393239,
+    "cnn_mepd_mm_vs_comp31": 0.5100106199582418
+  },
+  "dynamic": {
+    "standard_ssim_vs_moco31": 0.3405661069002878,
+    "standard_ssim_vs_comp31": 0.35608536565328136,
+    "cnn_ssim_vs_moco31": 0.2138438063155383,
+    "cnn_ssim_vs_comp31": 0.21329836882979405,
+    "comp31_ssim_vs_moco31": 0.8317597691249851,
+    "standard_mepd_mm_vs_moco31": 0.3997488861734217,
+    "standard_mepd_mm_vs_comp31": 0.42796073176644067,
+    "cnn_mepd_mm_vs_moco31": 0.49944503198970447,
+    "cnn_mepd_mm_vs_comp31": 0.5297351994297721
+  },
+  "all": {
+    "standard_ssim_vs_moco31": 0.3787272818644762,
+    "standard_ssim_vs_comp31": 0.39278374762870905,
+    "cnn_ssim_vs_moco31": 0.25351338213555497,
+    "cnn_ssim_vs_comp31": 0.25284666781443776,
+    "comp31_ssim_vs_moco31": 0.8454009370103711,
+    "standard_mepd_mm_vs_moco31": 0.3997488861734217,
+    "standard_mepd_mm_vs_comp31": 0.42796073176644067,
+    "cnn_mepd_mm_vs_moco31": 0.49944503198970447,
+    "cnn_mepd_mm_vs_comp31": 0.5297351994297721
+  }
+}

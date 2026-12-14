@@ -1,0 +1,10 @@
+{
+  "scans": 12,
+  "frames": 240,
+  "pairs": 209,
+  "common_vectors": 28036,
+  "model_sha256_verified": true,
+  "matlab_iq_equal": true,
+  "recomputed_local_ssim_mepd": true,
+  "png_integrity": true
+}
