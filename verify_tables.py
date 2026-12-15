@@ -3,7 +3,7 @@ import csv
 import json
 from math import isclose
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 
 DATA = Path(__file__).resolve().parent / 'docs' / 'data'
 
@@ -133,9 +133,60 @@ def simulation():
                 require(isclose(average(sample, key), float(curve[key]), abs_tol=1e-7), key)
 
 
+def diffusion():
+    axis = rows('lv_axis_camus')
+    info = json.loads((DATA/'lv_axis_summary.json').read_text(encoding='utf8'))
+    require(len(axis) == 188 and len({r['case'] for r in axis}) == 94, 'PCA cases')
+    require(isclose(median(float(r['gray_error_deg']) for r in axis),
+                    info['gray_error_deg']['median']), 'PCA angle')
+    for key in ('aligned_error_deg', 'original_error_deg'):
+        value = median(float(r[key]) for r in axis if r['phase']=='ES')
+        require(isclose(value, info['ES'][key]['median']), key)
+    frames = rows('diffusion_clarity_frames')
+    qc = rows('diffusion_probe_qc')
+    for m, count in [('comp31', 30), ('diffusion', 32)]:
+        mask = [r for r in qc if r['method']==m]
+        require(len(mask)==60 and sum(int(r['major_components'])>=2 for r in mask)==count,
+                'Segmentation fragmentation')
+    for entry in rows('diffusion_clarity_summary'):
+        sel = [r for r in frames if r['method']==entry['method'] and
+               (entry['scan']=='A4C' or r['scan']==entry['scan'])]
+        require(len(sel) == int(entry['frames']) == len({(r['scan'],r['frame']) for r in sel}),
+                'Missing measured frames')
+        for key in ('transition_mm','contrast_db','gcnr','abs_midpoint_shift_mm',
+                    'residual_step_mae','gray_mae'):
+            require(isclose(average(sel,key),float(entry[key]),abs_tol=1e-7),key)
+    changes = rows('diffusion_changes')
+    require(len(changes)==120 and all(float(r['max_abs_gray'])<=12 for r in changes),
+            'Gray cap')
+    test = rows('diffusion_camus_test')
+    ids = set(range(76,95))
+    require({int(r['case']) for r in test}==ids and len(test)==190, 'Test split')
+    for stat in rows('diffusion_camus_summary'):
+        def per_case(method):
+            sel = [r for r in test if r['method']==method]
+            require(len(sel)==38 and {(int(r['case']),r['phase']) for r in sel}==
+                    {(n,p) for n in ids for p in ('ED','ES')}, 'Paired test phases')
+            return [average([r for r in sel if int(r['case'])==n],stat['metric']) for n in sorted(ids)]
+        a, b = per_case(stat['method']), per_case(stat['reference'])
+        require(isclose(mean(a),float(stat['mean']),abs_tol=1e-9) and
+                isclose(mean(a)-mean(b),float(stat['paired_delta']),abs_tol=1e-9),
+                'Test paired mean')
+        if stat['method']=='diffusion':
+            print('CAMUS', stat['metric'], 'mean',round(mean(a),6),'change',round(mean(a)-mean(b),6))
+    points = rows('diffusion_points')
+    for level in ('-6','-18'):
+        for m, first in [('comp31',6.25),('unsharp',6.),('diffusion',6.25)]:
+            for k in (('1','2','3') if m=='diffusion' else ('0',)):
+                sel = [r for r in points if (r['method'],r['level_db'],r['noise_set'])==(m,level,k)]
+                require(len(sel)==26 and min(float(r['gap_mm']) for r in sel if r['dip_db']
+                                            and float(r['dip_db'])<=-6)==first, 'Point separation')
+
+
 if __name__ == '__main__':
     measured()
     clarity()
     point_targets()
     simulation()
+    diffusion()
     print('Published table checks passed.')

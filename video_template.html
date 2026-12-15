@@ -84,8 +84,11 @@ small,p,label{font-size:13px}
 const videos=__VIDEOS__;
 const el=id=>document.getElementById(id);
 const movie=el("movie"),scan=el("scan"),speed=el("speed"),slider=el("slider");
-const names={rf:"全扇区",device:"设备配对",detail:"局部放大"};
+const names={diffusion:"扩散与差异",paired:"设备与扩散",qc:"轮廓质检",rf:"全扇区",device:"设备配对",detail:"局部放大"};
 const descriptions={
+  qc:"同一 CAMUS 模型预测的轮廓。实测缺少人工标注，彩线仅供检查模型失效，不能用作真实边界或测量依据。",
+  diffusion:"比较左侧两栏的常规 31 角和扩散结果。第 3 栏为绝对灰度差放大 8 倍，第 4 栏为三角度 CNN。增强纹理未经解剖标注验证。",
+  paired:"仅显示设备原图与 RF 通过图像配对的帧。设备使用自身峰值，后 3 栏共用常规 31 角峰值。画面不连续，不能比较运动速度。",
   rf:"同一 RF 帧的六种重建。常规 31 角是离线复合基线，设备原始图像仅在有配对记录时另行展示。",
   device:"仅展示与设备原始 ImgData 通过图像相关性配对的画面。缺少时间戳，配对为推断。相邻画面可能跨越多个 RF 帧，不能据此判断连续运动。",
   detail:"同一 RF 帧、同一局部区域的六种重建。可暂停比较腔壁交界及弱回声的连续性。"
@@ -95,7 +98,7 @@ function update(i){
   index=Math.max(0,Math.min(item.frames.length-1,i));
   slider.value=index;
   el("rf").textContent="RF 第 "+item.frames[index]+" 帧";
-  el("position").textContent=(item.mode==="device"?"配对图 ":"画面 ")+(index+1)+" / "+item.frames.length;
+  el("position").textContent=(["device","paired"].includes(item.mode)?"配对图 ":"画面 ")+(index+1)+" / "+item.frames.length;
   slider.setAttribute("aria-valuetext",el("rf").textContent);
 }
 function controls(enabled){
@@ -142,8 +145,8 @@ function load(mode){
   const exact=item.frames.indexOf(prior);
   update(Math.max(0,exact));
   el("desc").textContent=descriptions[item.mode];
-  if(prior!==null&&exact<0&&item.mode==="device"){
-    el("desc").textContent="原选帧没有设备配对，已转到首张配对图。"+descriptions.device;
+  if(prior!==null&&exact<0&&["device","paired"].includes(item.mode)){
+    el("desc").textContent="原选帧没有设备配对，已转到首张配对图。"+descriptions[item.mode];
   }
   movie.src=item.path;
   movie.load();
@@ -182,7 +185,7 @@ document.addEventListener("keydown",e=>{
   }
 },true);
 for(const key of new Set(videos.map(v=>v.scan)))scan.add(new Option(key,key));
-if(videos.length)load("rf");
+if(videos.length)load(videos[0].mode);
 else{controls(false);el("notice").textContent="没有可播放的记录。"}
 </script>
 </body>

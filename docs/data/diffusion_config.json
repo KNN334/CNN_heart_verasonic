@@ -1,0 +1,17 @@
+{
+  "seed": 431,
+  "batch": 24,
+  "steps": 3000,
+  "train_patches": 6726,
+  "val_patches": 104,
+  "parameters": 160225,
+  "best": {
+    "step": 3000,
+    "loss": 0.071877197265625,
+    "val_input_psnr": 31.02388673509434,
+    "val_psnr": 33.8977439460728,
+    "seconds": 44.564613342285156
+  },
+  "torch": "2.6.0+cu124",
+  "device": "cuda"
+}
