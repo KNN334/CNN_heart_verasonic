@@ -1,7 +1,7 @@
 """Recompute headline statistics from published tables using only Python 3.9+."""
 import csv
 import json
-from math import isclose
+from math import isclose, isfinite
 from pathlib import Path
 from statistics import mean, median
 
@@ -183,10 +183,140 @@ def diffusion():
                                             and float(r['dip_db'])<=-6)==first, 'Point separation')
 
 
+def constrained_measured():
+    """Rebuild per-scan and pooled summaries, including 19 adjacent pairs per scan."""
+    scans = ('A4C-01', 'A4C-02', 'A4C-03')
+    methods = ('comp31', 'diffusion', 'dg', 'rf', 'temporal', 'full')
+    frames = rows('constrained_measured_frames')
+    lookup = {(r['scan'], r['method'], int(r['frame'])): r for r in frames}
+    require(len(lookup) == len(frames) == 360, 'A4C frame duplicates or omissions')
+    for (scan, method, i), r in lookup.items():
+        ref = lookup[scan, 'comp31', i]
+        require(isclose(float(r['shift_mm']), abs(float(r['midpoint_mm']) -
+                        float(ref['midpoint_mm'])), abs_tol=1e-8), 'Midpoint shift')
+        require(bool(r['step_mm']) == (i > 1) and all(bool(r[k]) == (i < 20) for k in
+                ('flow_weight', 'image_warp_mae', 'residual_warp_mae', 'residual_scale')),
+                'Frame pair boundaries')
+        for probe in ('base', 'dg'):
+            require(int(r[probe+'_empty']) == (int(r[probe+'_area_px']) == 0) and
+                    r[probe+'_multiple'] in ('0', '1'), 'Probe components')
+        if method in ('rf', 'full'):
+            require(0 <= float(r['channel_ratio']) <= .02, 'Exceeded RF constraint')
+    summary = rows('constrained_measured_summary')
+    require(len(summary) == 24 and {(s['scan'], s['method']) for s in summary} ==
+            {(k,m) for k in (*scans,'all') for m in methods}, 'Measured summary coverage')
+    for s in summary:
+        m = s['method']
+        subset = scans if s['scan']=='all' else [s['scan']]
+        group = [lookup[k,m,i] for k in subset for i in range(1,21)]
+        require(int(s['frames']) == len(group), 'Measured frame count')
+        for key in frames[0].keys() - {'scan','method','frame'}:
+            value = (sum(int(r[key]) for r in group) if key.endswith(('_empty','_multiple'))
+                     else average(group, key))
+            require(isclose(float(s[key]), value, abs_tol=1e-7), f'{m} {key}')
+        require(isclose(float(s['channel_max']), max(float(r['channel_ratio']) for r in group)),
+                'Peak channel ratio')
+        scale = average(group, 'residual_scale')
+        require(isclose(float(s['normalized_change']),average(group,'residual_warp_mae')/scale)
+                if scale else s['normalized_change']=='', 'Normalized residual change')
+        if s['scan']=='all':
+            print('A4C',m,'width / gCNR / warped residual / base and DG multi-component counts',
+                  *(round(float(s[k]),5) for k in ('transition_mm','gcnr','residual_warp_mae')),
+                  s['base_multiple'],s['dg_multiple'])
+    pairs = rows('constrained_contour_pairs')
+    require(len(pairs)==342 and {(r['scan'],r['method'],int(r['frame'])) for r in pairs} ==
+            {(s,m,i) for s in scans for m in methods for i in range(1,20)},
+            'Temporal contour pair coverage')
+    for r in pairs:
+        require(int(r['next_frame'])==int(r['frame'])+1 and int(r['valid_px'])>0,
+                'Expected valid adjacent pairs')
+        for prefix in ('raw_', 'warped_'):
+            dist = float(r[prefix+'boundary95_mm'])
+            require(0<=float(r[prefix+'iou'])<=1 and isfinite(dist) and dist>=0,
+                    'Invalid contour consistency')
+    for m in methods:
+        sel = [r for r in pairs if r['method']==m]
+        print('Paired predictions',m,'warped IoU / boundary P95 mm',
+              round(average(sel,'warped_iou'),5), round(average(sel,'warped_boundary95_mm'),5))
+    budget = rows('constrained_budget')
+    require(len(budget)==240, 'Budget sensitivity size')
+    for method, limit in [('full',.02),('full',.05),('full',.10),('cap_only',.02)]:
+        sel = [r for r in budget if r['method']==method and float(r['budget'])==limit]
+        require(len(sel)==60 and {(r['scan'],int(r['frame'])) for r in sel} ==
+                {(k,i) for k in scans for i in range(1,21)}, 'Budget coverage')
+        for r in sel:
+            require(0 <= float(r['ratio']) <= limit and 0 <= float(r['scale']) <= 1,
+                    'Invalid RF budget or scale')
+            if method=='full' and limit==.02:
+                frame = lookup[r['scan'],method,int(r['frame'])]
+                for key, target in [('ratio','channel_ratio'),('mae','gray_mae'),
+                                    ('width_mm','transition_mm'),('gcnr','gcnr')]:
+                    require(isclose(float(r[key]),float(frame[target]),abs_tol=1e-6),
+                            'RF budget and measured frame disagree')
+        print('Budget',method,limit,'mean gray / weak MAE',round(average(sel,'mae'),5),
+              round(average(sel,'weak_mae'),5))
+    points = rows('constrained_static_points')
+    require(len(points)==156, 'Static point trials')
+    for level in ('-6','-18'):
+        for method in ('comp31','dg','rf_static'):
+            sel = [r for r in points if r['level_db']==level and r['method']==method]
+            require({float(r['gap_mm']) for r in sel}=={0., *(i/4 for i in range(12,37))},
+                    'Point spacing sweep')
+            first = min(float(r['gap_mm']) for r in sel if r['dip_db'] and float(r['dip_db'])<=-6)
+            require(first==6.25, 'Constrained static separation')
+
+
+def constrained_camus():
+    """Confirm paired case/phase coverage and recalculate case-weighted comparisons."""
+    for table, native, styled, score, step in [
+            ('dg_probe','native_dice_192','style_dice_192','selection_dice',1600),
+            ('dg_diffusion','native_db','style_db','selection_db',3000)]:
+        log = rows('constrained_'+table+'_training')
+        require(all(isclose(float(r[score]),(float(r[native])+float(r[styled]))/2) for r in log)
+                and int(max(log,key=lambda r:float(r[score]))['step'])==step,
+                'DG validation selection')
+    styles = ('native','low_log5','ripple_s6')
+    phases = ('ED','ES')
+    cases = range(76,95)
+    summary = rows('constrained_dg_probe_summary')
+    stats = {(r['style'],r['model'],r['metric']):r for r in summary}
+    require(len(stats)==len(summary)==18, 'Probe summary coverage')
+    for table, domains, models, metrics in [
+            ('dg_probe',styles,('baseline','rms_only','domain'),('dice','hd95_mm')),
+            ('dg_diffusion',styles,('input','original','dg'),('psnr_db','ssim')),
+            ('temporal',('native',),('dg','temporal'),('psnr_db','ssim','dice','hd95_mm'))]:
+        records = rows('constrained_'+table+'_test')
+        data = {(r.get('style','native'),r.get('model',r.get('method')),int(r['case']),r['phase']):r
+                for r in records}
+        require(len(records)==len(data) and data.keys()==
+                {(s,m,n,p) for s in domains for m in models for n in cases for p in phases},
+                table+' paired ED/ES test coverage')
+        for style in domains:
+            for key in metrics:
+                means = []
+                for m in models:
+                    vals = [mean(float(data[style,m,n,p][key]) for p in phases) for n in cases]
+                    require(all(isfinite(x) for x in vals), table+' invalid metric')
+                    means.append(round(mean(vals),6))
+                    if table=='dg_probe':
+                        if m=='baseline':
+                            baseline = vals
+                        s = stats[style,m,key]
+                        d = [a-b for a,b in zip(vals,baseline)]
+                        wins = sum(v<0 if key=='hd95_mm' else v>0 for v in d)
+                        require(int(s['cases'])==len(cases) and int(s['improved'])==wins and
+                                isclose(float(s['mean']),mean(vals),abs_tol=1e-9) and
+                                isclose(float(s['delta_vs_baseline']),mean(d),abs_tol=1e-9),
+                                'Paired DG probe summary')
+                print(table,style,key,' / '.join(models), *means)
+
+
 if __name__ == '__main__':
     measured()
     clarity()
     point_targets()
     simulation()
     diffusion()
+    constrained_measured()
+    constrained_camus()
     print('Published table checks passed.')
