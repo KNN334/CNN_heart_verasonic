@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from echo_pipeline.coherence import combine, require_method
+from echo_pipeline.coherence import angle_output, combine, require_method
 from echo_pipeline.describe import histogram_statistics
 from echo_pipeline.display import bmode, interpolate5
 from echo_pipeline.metrics import sharpness, stability
@@ -53,10 +53,82 @@ class CoherenceTests(unittest.TestCase):
             self.assertTrue(torch.equal(combine(torch.zeros(31, 64, 2, dtype=torch.complex64), method), torch.zeros(2, dtype=torch.complex64)))
             torch.testing.assert_close(combine(torch.ones(31, 64, 2, dtype=torch.complex64) * (1 + 2j), method), torch.full((2,), 1 + 2j))
 
-    def test_missing_papers_cannot_fall_back(self):
+    def test_verified_cf_and_dcf_are_available(self):
         for method in ("CF", "DCF"):
-            with self.assertRaises(NotImplementedError):
-                require_method(method)
+            require_method(method)
+
+    def test_wang_cf_and_dcf_are_angle_domain(self):
+        # Thirty-one transmit angles, each with one receive sample.  The CF
+        # is Eq. (5), and DCF must preserve a coherent signal.
+        s = torch.ones(31, 1, 1, dtype=torch.complex64)
+        factors = {}
+        out = combine(s, "CF", factors)
+        self.assertAlmostEqual(float(factors["coherence_factor"]), 1.0)
+        torch.testing.assert_close(out, torch.ones(1, dtype=torch.complex64))
+        factors = {}
+        out = combine(s, "DCF", factors, angles_deg=list(range(-30, 31, 2)))
+        self.assertEqual(int(factors["dcf_R"]), 15)
+        torch.testing.assert_close(out, torch.ones(1, dtype=torch.complex64))
+
+    def test_wang_literal_equations_and_order(self):
+        rng = np.random.default_rng(77)
+        a = np.arange(-30, 31, 2)
+        s = rng.normal(size=(31, 4, 48)) + 1j * rng.normal(size=(31, 4, 48))
+        s *= np.linspace(0, 1, 48)
+        y = s.mean(1)
+        full = y.mean(0)
+        std = y.std(0)
+        r = np.maximum(2, np.floor(15.5 * (1 - std / std.max()) ** 2)).astype(int)
+        self.assertGreater(len(np.unique(r)), 8)
+        for method in ['CF', 'DCF']:
+            expected = []
+            for k in range(len(full)):
+                half = 15 if method == 'CF' else r[k]
+                z = y[15-half:16+half, k]
+                den = len(z) * np.sum(abs(z)**2)
+                expected.append(full[k] * abs(z.sum())**2 / den if den else 0)
+            order = rng.permutation(31)
+            maps = {}
+            value = combine(torch.from_numpy(s[order]), method, maps, a[order])
+            np.testing.assert_allclose(value, expected, atol=1e-13)
+            if method == 'DCF':
+                np.testing.assert_array_equal(maps['dcf_R'], r)
+                np.testing.assert_allclose(maps['dcf_sigma'], std)
+            again = combine(torch.from_numpy(2j*s), method, angles_deg=a)
+            torch.testing.assert_close(again, 2j*value)
+
+    def test_valid_frame_normalization(self):
+        y = torch.arange(31).float()[:,None] * torch.tensor([1j, 10j, 1.e6j])
+        a = np.arange(-30, 31, 2)
+        valid = torch.tensor([True, True, False])
+        maps = {}
+        v = angle_output(y, 'DCF', a, valid, maps)
+        self.assertEqual(maps['dcf_R'].tolist(), [12, 2, 0])
+        self.assertEqual(v[-1], 0)
+        torch.testing.assert_close(v[:2], angle_output(y[:,:2], 'DCF', a))
+        with self.assertRaises(ValueError):
+            angle_output(y, 'DCF', np.zeros(31))
+        for method in ('CF', 'DCF'):
+            z = angle_output(torch.zeros_like(y), method, a)
+            self.assertTrue(torch.equal(z, torch.zeros_like(v)))
+
+    def test_full_frame_independent_of_blocks(self):
+        m = dict(transmissions=31, receivers=2, samples_per_angle=128,
+                 steer_deg=np.arange(-30,31,2), fs_mhz=16., fd_mhz=2.,
+                 virtual_xz_mm=[[0, -1.]] * 31, element_xyz_mm=[[0,0,0],[.2,0,0]],
+                 offsets_mm=[1.] * 31, peak_mm=0., c_mm_us=1.)
+        frame = np.random.default_rng(9).normal(size=(31,2,128))
+        x = np.zeros((1,9))
+        z = np.linspace(.1,4.5,9)[None]
+        maps = {}
+        full, valid = reconstruct(frame, m, x, z, factors=maps)
+        split, _ = reconstruct(frame, m, x, z, block_size=2)
+        for method in ('CF', 'DCF'):
+            w = maps[method]['coherence_factor']
+            self.assertEqual(w.shape, (9,))
+            np.testing.assert_allclose(full[method], split[method], atol=1e-6)
+            np.testing.assert_allclose(full[method], full['DAS']*w, atol=1e-6)
+            self.assertTrue(np.all(w[~valid.ravel()] == 0))
 
     def test_scaled_signal(self):
         s = torch.randn(31, 8, 2, dtype=torch.complex64)
@@ -66,7 +138,7 @@ class CoherenceTests(unittest.TestCase):
 class PhysicsTests(unittest.TestCase):
     def test_analytic_point_and_invalid_support(self):
         # Artificial monochromatic point with exact periodic analytic signal.
-        m = dict(transmissions=31, receivers=3, samples_per_angle=128,
+        m = dict(steer_deg=list(range(-30,31,2)), transmissions=31, receivers=3, samples_per_angle=128,
                  fs_mhz=16., fd_mhz=2., virtual_xz_mm=[[0, -1.]] * 31,
                  element_xyz_mm=[[-.2, 0, 0], [0, 0, 0], [.2, 0, 0]],
                  offsets_mm=[1.] * 31, peak_mm=0., c_mm_us=1.)

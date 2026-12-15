@@ -1,8 +1,4 @@
-"""Full-angle diverging-wave DAS/JCF on a common virtual-apex polar grid.
-
-CF and DCF remain explicitly unavailable until original equations are verified.
-No model selection is performed with an incomplete four-method comparison.
-"""
+"""Full-angle diverging-wave DAS/CF/DCF/JCF on a common polar grid."""
 
 import argparse
 import json
@@ -14,7 +10,7 @@ from scipy.signal import hilbert
 import torch
 
 from . import PROTOCOL_VERSION
-from .coherence import REFERENCES, combine, require_method
+from .coherence import REFERENCES, angle_output, combine, require_method
 from .rf import read
 
 
@@ -36,7 +32,7 @@ def polar_grid(m):
 
 
 @torch.no_grad()
-def reconstruct(frame, m, x, z, methods=("DAS", "JCF"), device="cpu", block_size=2048,
+def reconstruct(frame, m, x, z, methods=("DAS", "CF", "DCF", "JCF"), device="cpu", block_size=2048,
                 factors=None):
     for method in methods:
         require_method(method)
@@ -56,6 +52,11 @@ def reconstruct(frame, m, x, z, methods=("DAS", "JCF"), device="cpu", block_size
     xx, zz = np.asarray(x).ravel(), np.asarray(z).ravel()
     result = {key: np.zeros(len(xx), dtype=np.complex64) for key in methods}
     valid = np.zeros(len(xx), dtype=bool)
+    angular = [method for method in methods if method in ("CF", "DCF")]
+    # Keep only the per-angle receive means across blocks. DCF uses one
+    # normalization for all supported pixels, independently of block size.
+    if angular:
+        y = torch.empty((31, len(xx)), dtype=base.dtype, device=device)
     for start in range(0, len(xx), block_size):
         end = min(start + block_size, len(xx))
         xp, zp = tensor(xx[start:end]), tensor(zz[start:end])
@@ -68,7 +69,11 @@ def reconstruct(frame, m, x, z, methods=("DAS", "JCF"), device="cpu", block_size
         left = torch.gather(base, -1, lo)
         right = torch.gather(base, -1, lo + 1)
         aligned = (left + frac * (right - left)) * torch.exp(2j * np.pi * m["fd_mhz"] / m["fs_mhz"] * sample)
+        if angular:
+            y[:, start:end] = aligned.mean(1)
         for method in methods:
+            if method in angular:
+                continue
             block = {} if factors is not None else None
             value = combine(aligned, method, block)
             if block:
@@ -79,6 +84,12 @@ def reconstruct(frame, m, x, z, methods=("DAS", "JCF"), device="cpu", block_size
                     dest[name][:, start:end] = torch.where(supported, factor, 0).cpu().numpy()
             result[method][start:end] = torch.where(supported, value, 0).cpu().numpy()
         valid[start:end] = supported.cpu().numpy()
+    for method in angular:
+        maps = {} if factors is not None else None
+        result[method] = angle_output(y, method, m.get("steer_deg"),
+                                      torch.as_tensor(valid, device=device), maps).cpu().numpy()
+        if maps:
+            factors[method] = {k: v.cpu().numpy() for k, v in maps.items()}
     return {key: value.reshape(np.shape(x)) for key, value in result.items()}, valid.reshape(np.shape(x))
 
 
@@ -86,7 +97,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
-    parser.add_argument("--methods", nargs="+", default=["DAS", "JCF"])
+    parser.add_argument("--methods", nargs="+", default=["DAS", "CF", "DCF", "JCF"])
     parser.add_argument("--frames", type=int, default=None, help="Explicit smoke-test limit, omitted runs all stored frames")
     parser.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
     args = parser.parse_args()
@@ -113,9 +124,11 @@ def main():
                 radius_mm=r, theta_deg=theta, apex_depth_mm=meta["radius_mm"],
                 sound_speed_m_s=meta["c_mm_us"] * 1000,
                 transmit_indices=np.arange(1, 32), transmit_angles_deg=meta["steer_deg"],
-                combination="uniform complex mean" if method == "DAS" else "outer product before complex mean",
+                combination={"DAS": "uniform complex mean", "CF": "angle-domain CF (Wang 2019 Eq. 5-6)",
+                             "DCF": "dynamic angle-domain CF (Wang 2019 Eq. 12-16)",
+                             "JCF": "outer product before complex mean"}[method],
                 complex_mean_angle_weights=np.full(len(meta["steer_deg"]), 1. / len(meta["steer_deg"])),
-                method=method, **{k: v.reshape((-1,) + x.shape) for k, v in factors.get(method, {}).items()},
+                method=method, **{k: v.reshape(v.shape[:-1] + x.shape) for k, v in factors.get(method, {}).items()},
                 input_sha256=meta["input_sha256"], frame=index + 1,
                 protocol=PROTOCOL_VERSION))
         print("Saved full-angle frame", index + 1, "valid fraction", valid.mean(), flush=True)
