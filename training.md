@@ -1,6 +1,6 @@
 # 从仿真 IQ 配对数据训练复数 CNN
 
-训练程序实现 Lu 等人论文的式 (1)、表 I 和 III-B 节。实测 RF 用作者发布权重推理。另用公开 CAMUS 的 94 例半周期序列完成局部仿真和从头训练，每例取前两帧，训练、验证和测试各有 112、38 和 38 个 32×32 图块。[仿真细节与复跑命令](simulation.md)列明了病例选择、物理参数及与论文的差异。[局部模型的测试结果](docs/data/evaluation.json)随仓库提供。模型权重 `results/camus94_earlystop/best.pt` 由训练生成，仅保存在本机。
+训练程序实现 Lu 等人论文的式 (1)、表 I 和 III-B 节。实测 RF 用作者发布权重推理。另用公开 CAMUS 的 94 例半周期序列完成局部仿真和从头训练，每例取前两帧，训练、验证和测试各有 112、38 和 38 个 32×32 图块。[仿真细节与复跑命令](simulation.md)列明了病例选择、物理参数及与论文的差异。[局部模型的测试结果](docs/archive/data/evaluation.json)随仓库提供。模型权重 `results/camus94_earlystop/best.pt` 由训练生成，仅保存在本机。
 
 ## 数据格式
 
@@ -39,7 +39,7 @@ camus94_iq/
 
 ## 运行与输出
 
-先按 [README](README.md#复跑指南) 创建主环境。在项目根目录的 PowerShell 中可独立执行五项 CPU 测试。它们验证复数通道选择、两种结构的梯度、病例隔离、参数更新与重载、学习率调整和早停。随机数组只用于程序验证。
+先按 [README](https://github.com/KNN334/CNN_heart_verasonic/blob/041a2e38f290cd8e1be0b45ebdebfcc252752b7d/README.md#复跑指南) 创建主环境。在项目根目录的 PowerShell 中可独立执行五项 CPU 测试。它们验证复数通道选择、两种结构的梯度、病例隔离、参数更新与重载、学习率调整和早停。随机数组只用于程序验证。
 
 ```powershell
 $python = '.\.venv\Scripts\python.exe'

@@ -1,0 +1,13 @@
+﻿view,case,method,metric,mean,std_population,coefficient_of_variation,adjacent_absolute_change,frames,interpretation
+PLAX,PLAX-02,DAS,lateral_sharpness_per_mm,0.0070685677841552065,1.6402768036056608e-05,0.0023205221392691177,2.176259048890408e-05,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,DAS,axial_sharpness_per_mm,0.009728858223397321,3.1030569260945124e-05,0.0031895386435294598,4.204846263498682e-05,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,DAS,floor_fraction,0.7491428077796426,0.0008509254273969468,0.0011358654432243353,0.0011260009041262197,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,CF,lateral_sharpness_per_mm,0.010778269330152359,1.1162541803831813e-05,0.001035652521003947,1.122140907497313e-05,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,CF,axial_sharpness_per_mm,0.014045956331030956,1.370629309026513e-05,0.0009758177205766028,1.9865437201924915e-05,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,CF,floor_fraction,0.819811926152631,0.00022462432319130378,0.00027399494448130735,0.00028240954840453333,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,DCF,lateral_sharpness_per_mm,0.010392258882459445,1.1480776728171051e-05,0.0011047431417965212,1.1435024807588065e-05,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,DCF,axial_sharpness_per_mm,0.013950182228944183,1.382485872507009e-05,0.00099101635363486,2.018706423130248e-05,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,DCF,floor_fraction,0.8194646559383946,0.0002234102687791316,0.00027262953583189934,0.0002829291611890991,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,JCF,lateral_sharpness_per_mm,0.0031624675882817783,9.55409236302992e-07,0.00030210878361035845,6.010785141799854e-07,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,JCF,axial_sharpness_per_mm,0.005317197615736136,1.187634138692704e-06,0.00022335715625425043,1.296020180886704e-06,20,descriptive_motion_and_noise_not_separated
+PLAX,PLAX-02,JCF,floor_fraction,0.9316114621384145,5.504109099116949e-05,5.90815948795097e-05,4.416708668700984e-05,20,descriptive_motion_and_noise_not_separated

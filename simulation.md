@@ -20,9 +20,9 @@
 
 首轮设了 200 轮上限，验证误差仍在下降。首轮记录和测试结果保存在本机。随后按原种子重新从头运行，将上限放宽至 2,500 轮，前 200 轮训练和验证误差均与首轮逐项一致。第 604 轮验证误差最低，20 轮未改善后于第 624 轮停止。权重 `results/camus94_earlystop/best.pt` 只按验证误差选择。首轮已查看同一测试集的结果，以下为探索性复刻，独立外部验证仍有待开展。
 
-![前三例测试图块](docs/figures/simulation_images.png)
+![前三例测试图块](docs/archive/figures/simulation_images.png)
 
-![病例配对的图像与位移指标](docs/figures/simulation_scores.png)
+![病例配对的图像与位移指标](docs/archive/figures/simulation_scores.png)
 
 | 相对冻结参考图或仿真轨迹 | 常规三角度复合 | 局部 CNN | CNN 减常规的病例配对均值差与 95% 区间 |
 |---|---:|---:|---:|
@@ -33,7 +33,7 @@
 
 19 对相邻帧共得到 796 个共同有效向量。冻结 31 角图本身的追踪 MEPE 为 0.0853 mm。局部 CNN 的 B 模式图像指标平均改善，复数误差均值略高。位移误差在 7/19 例下降，不能认定存在稳定的追踪优势。置信区间以病例为单位，对同一病例的两帧先取平均，再按病例配对有放回重采样 20,000 次，随机种子 42，取第 2.5 和 97.5 百分位。区间未作多重比较调整。
 
-[训练记录](docs/data/training.json) · [逐帧图像指标](docs/data/test_frames.csv) · [逐例位移指标](docs/data/test_motion.csv) · [汇总与核对](docs/data/evaluation.json)
+[训练记录](docs/archive/data/training.json) · [逐帧图像指标](docs/archive/data/test_frames.csv) · [逐例位移指标](docs/archive/data/test_motion.csv) · [汇总与核对](docs/archive/data/evaluation.json)
 
 ## 物理模型与复刻选择
 
@@ -52,7 +52,7 @@
 
 ## 复跑
 
-先按 [README](README.md#复跑指南) 建好两个环境。下载使用 PowerShell 7。仿真使用 Python 3.12，训练使用 Python 3.9 与 PyTorch。已核对过完整模板时可跳过 `fetch_camus.ps1`。模拟器会复用同参数的已有结果，改变参数或保留独立实验时请另选输出目录。
+先按 [README](https://github.com/KNN334/CNN_heart_verasonic/blob/041a2e38f290cd8e1be0b45ebdebfcc252752b7d/README.md#复跑指南) 建好两个环境。下载使用 PowerShell 7。仿真使用 Python 3.12，训练使用 Python 3.9 与 PyTorch。已核对过完整模板时可跳过 `fetch_camus.ps1`。模拟器会复用同参数的已有结果，改变参数或保留独立实验时请另选输出目录。
 
 ```powershell
 $sim = '.\.venv-sim\Scripts\python.exe'
