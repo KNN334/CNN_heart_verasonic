@@ -1,59 +1,73 @@
-# Verasonics 心脏超声重建与结构先验域泛化
+# Verasonics 心脏超声重建
 
-[目标](#项目目标与当前结论) · [阶段总览](#阶段总览) · [切面结果](#切面结果) · [公式模型](#公式与模型) · [复现](#复现命令) · [待办](#待办与边界)
+我们用 12 段实测 RF 数据分别重建 DAS、CF、DCF 和 JCF 图像，观察心脏运动中左心室内膜边界的连续性。
 
-## 项目目标与当前结论
+![重建流程示意图。31 个发射角、64 个接收阵元的通道 RF 经四种方法分别复合，扫描转换为 B-mode，使用共同的 DAS 参考同步回放。](docs/figures/current_workflow.png)
 
-本项目希望让实测 B-mode 图像中的心内膜边界更清楚、跨帧更容易追踪，为后续左心室分割提供输入。先从 Verasonics 的 `RcvData` 做完整 31 角复合，对比 DAS、CF、DCF、JCF。选定方法后，再用只在 CAMUS A2C/A4C 上训练和验证的单源域泛化模型增强 B-mode 结构边缘。实测数据仅用于测试。**当前已完成四法对照，尚未选定增强输入，未启动实测增强，尚未证明实测物理分辨率提升或分割收益。**
+[心尖两腔](#a2c)　 [心尖四腔](#a4c)　 [胸骨旁长轴](#plax)　 [胸骨旁短轴](#psax)　 [指标对比](#指标对比)　 [方法与复现](#方法与复现)
 
-## 阶段总览
+## 四切面同步对照
 
-4 个切面各 3 份采集，每份 20 帧。共 240 个实测帧、960 组重建结果。当前在**看片选型**阶段。建议先打开 [A4C](#a4c) 和 [A2C](#a2c)，比较同一段弱回声边界在连续帧中能否看清。
-
-| 阶段 | 内容 | 输入 | 产物与入口 | 状态 |
-|---|---|---|---|---|
-| 0 | RF 描述性统计 | 原始 MAT/HDF5 | [`docs/data/current_stage0_summary.csv`](docs/data/current_stage0_summary.csv) · [`docs/figures/current_*-*_rf.png`](docs/figures/current_A4C-01_rf.png) | 已完成 |
-| 1 | 31 角四方法复合重建 | 阶段 0 有效 RF 与几何参数 | `stage2_raw/<方法>/frame_*.mat` · [`docs/data/current_angle_windows.csv`](docs/data/current_angle_windows.csv) | 已完成 |
-| 2 | 保存复数图像、线性包络和权重 | 阶段 1 复合结果 | `stage2_raw/run.json` 与同一批原始复合 MAT · [字段与公式](#公式与模型) | 已完成 |
-| 3 | k-Wave 极坐标转笛卡尔坐标 | 阶段 2 包络及有效支撑 | `stage3_scanconv/<方法>/frame_*.mat`，含坐标与有效支撑 · [转换说明](#扫描转换与显示) | 已完成 |
-| 4 | 共同参考幅值的原生 B-mode | 阶段 3 结果 | `stage4_bmode/<方法>/frame_*.mat`、`frame_*.png`、`display.json` · [首帧示例](docs/figures/current_A4C-01_comparison.png) | 已完成 |
-| DG 增强 | CAMUS 边缘残差模型 | CAMUS 训练，待选 B-mode 测试 | `source/candidate.pt` · [`docs/data/current_history.csv`](docs/data/current_history.csv) · [`docs/data/current_source_test.csv`](docs/data/current_source_test.csv) | 模型已训练，实测增强未启动 |
-| 显示与评估 | 5 倍插值显示、同步视频与指标图 | 阶段 4 结果 | [`docs/figures/current_*`](docs/figures) · [`docs/videos/current_*`](docs/videos) · [`docs/data/current_*.csv`](docs/data) | 已完成，待看片选型 |
-
-公开文件使用仓库相对路径。中间产物仅保存在本地，`stage*` 路径相对 `<输出目录>/<切面>/<采集编号>/`，`source/` 相对输出目录。阶段 1 和 2 在同一次运行中完成。模型训练和测试集划分独立于实测重建流程。
-
-## 切面结果
-
-[A2C](#a2c) · [A4C](#a4c) · [PLAX](#plax) · [PSAX](#psax) · [跨切面汇总](#跨切面汇总) · [指标定义](#指标与图表的解释)
-
-**看视频**　上排依次为 DAS、CF，下排为 DCF、JCF。每格的深度向下，从探头侧到远场，标尺 20 mm。四法共享本序列 DAS 有效正幅值第 99.5 百分位参考和 −60 至 0 dB 窗口。同一帧某方法有效像素触底比例超过 50% 才显示角标，提示仅用于看片。按存储顺序以 5 fps 回放，实际采集频率和槽位时间顺序待核实。每个切面展示第 01 份的首帧和循环 GIF，点击对应 MP4 可下载逐帧查看。
-
-**读指标**　表中为各份采集的 20 帧均值。图 a 汇总 3 份采集，图 b 对比锐度与波动，图 c 显示相对本序列均值的偏差。图 d–f 每列对应一份采集，上图为横向，下图为轴向。点是原始值，线和带仅概括邻近帧。连续帧相关，60 帧不能当作 60 个独立样本。锐度较高可能同时反映散斑或截断，需结合弱回声连续性判断。
+每个切面预览第 01 段，可打开各段 MP4 逐帧查看。四格共享 DAS 参考与 −60 至 0 dB 显示窗，按存储顺序以 5 fps 回放。实际采集帧率和时间顺序待核实。
 
 ### A2C
 
-心尖两腔切面，3份采集，每份20帧。各份有效结构均为31次发射、64阵元、每角2304点，源数据 int16。
+**心尖两腔**　 ·　[A2C-01](docs/videos/current_A2C-01_comparison.mp4)　[A2C-02](docs/videos/current_A2C-02_comparison.mp4)　[A2C-03](docs/videos/current_A2C-03_comparison.mp4)
 
-| 实际读取参数 | 数值与来源 |
-|---|---:|
-| 中心频率 | 2.8 MHz，Trans.frequency |
-| 接收采样率 / 解调频率 | 11.363636 / 2.840909 MHz，Receive |
-| 阵元间距 / 通道映射 | 0.254 mm / 33–96，Trans |
-| 扫描扇区 / 发射范围 | 90° / ±30°，P 与 TX |
-| 虚拟焦距 | −14.778182波长，TX.focus |
-| 声速 | 1540 m/s，缺失字段的回退默认值 |
+![心尖两腔 A2C-01，DAS、CF、DCF、JCF 同步循环回放](docs/videos/current_A2C-01_comparison.gif)
 
-| 采集 | 四法同步视频 | RF 诊断图 | 逐帧与波动统计 |
-|---|---|---|---|
-| A2C-01 | [▶ A2C-01 · MP4](docs/videos/current_A2C-01_comparison.mp4) | [PNG](docs/figures/current_A2C-01_rf.png) · [PDF](docs/figures/current_A2C-01_rf.pdf) · [SVG](docs/figures/current_A2C-01_rf.svg) | [逐帧 CSV](docs/data/current_A2C-01_metrics.csv) · [波动 CSV](docs/data/current_A2C-01_stability.csv) |
-| A2C-02 | [▶ A2C-02 · MP4](docs/videos/current_A2C-02_comparison.mp4) | [PNG](docs/figures/current_A2C-02_rf.png) · [PDF](docs/figures/current_A2C-02_rf.pdf) · [SVG](docs/figures/current_A2C-02_rf.svg) | [逐帧 CSV](docs/data/current_A2C-02_metrics.csv) · [波动 CSV](docs/data/current_A2C-02_stability.csv) |
-| A2C-03 | [▶ A2C-03 · MP4](docs/videos/current_A2C-03_comparison.mp4) | [PNG](docs/figures/current_A2C-03_rf.png) · [PDF](docs/figures/current_A2C-03_rf.pdf) · [SVG](docs/figures/current_A2C-03_rf.svg) | [逐帧 CSV](docs/data/current_A2C-03_metrics.csv) · [波动 CSV](docs/data/current_A2C-03_stability.csv) |
+### A4C
 
-**A2C-01 同步回放**　[打开首帧 PNG](docs/figures/current_A2C-01_comparison.png) · [打开循环 GIF](docs/videos/current_A2C-01_comparison.gif)
+**心尖四腔**　 ·　[A4C-01](docs/videos/current_A4C-01_comparison.mp4)　[A4C-02](docs/videos/current_A4C-02_comparison.mp4)　[A4C-03](docs/videos/current_A4C-03_comparison.mp4)
 
-| 第 1 帧 | 20 帧循环预览 |
-|:---:|:---:|
-| ![A2C 首帧](docs/figures/current_A2C-01_comparison.png) | ![A2C 循环预览](docs/videos/current_A2C-01_comparison.gif) |
+![心尖四腔 A4C-01，DAS、CF、DCF、JCF 同步循环回放](docs/videos/current_A4C-01_comparison.gif)
+
+### PLAX
+
+**胸骨旁长轴**　 ·　[PLAX-01](docs/videos/current_PLAX-01_comparison.mp4)　[PLAX-02](docs/videos/current_PLAX-02_comparison.mp4)　[PLAX-03](docs/videos/current_PLAX-03_comparison.mp4)
+
+![胸骨旁长轴 PLAX-01，DAS、CF、DCF、JCF 同步循环回放](docs/videos/current_PLAX-01_comparison.gif)
+
+### PSAX
+
+**胸骨旁短轴**　 ·　[PSAX-01](docs/videos/current_PSAX-01_comparison.mp4)　[PSAX-02](docs/videos/current_PSAX-02_comparison.mp4)　[PSAX-03](docs/videos/current_PSAX-03_comparison.mp4)
+
+![胸骨旁短轴 PSAX-01，DAS、CF、DCF、JCF 同步循环回放](docs/videos/current_PSAX-01_comparison.gif)
+
+## 指标对比
+
+与 DAS 相比，CF 和 DCF 的平均梯度更高，但两者都有约一半的有效像素落在显示下限。看心内膜时，可以沿同一段弧线观察几帧，尤其留意暗处的边界是否还能连续辨认。
+
+下表对 12 份采集等权取中位数。每份采集含 20 帧，锐度和触底比例先取帧均值，CV 表示这 20 帧的相对波动。触底指有效像素达到 −60 dB，单帧超过 50% 时画面出现提示。
+
+| 方法 | 横向锐度 (1/mm) | 轴向锐度 (1/mm) | 横向 CV | 轴向 CV | 触底比例 |
+|---|---:|---:|---:|---:|---:|
+| DAS | 0.02752 | 0.04332 | 1.06% | 1.23% | 0.49% |
+| CF | 0.03230 | 0.04995 | 4.30% | 5.28% | 50.03% |
+| DCF | 0.03189 | 0.04991 | 4.33% | 5.27% | 49.52% |
+| JCF | 0.00617 | 0.01068 | 7.67% | 8.76% | 92.24% |
+
+梯度也会随散斑增强或灰度截断而增大，暗区既可能是腔内低回声，也可能是被压暗的组织。**当前尚未选定后续增强的输入方法，也没有证据表明实测物理分辨率或分割精度已经提高。**
+
+[逐帧指标](docs/data/current_metrics.csv) · [逐序列统计](docs/data/current_stability.csv) · [动态角窗](docs/data/current_angle_windows.csv) · [指标定义](#指标与图表的解释)
+
+### 分切面数据
+
+各切面的对比表取本切面 3 份采集的中位数。CNR 和 gCNR 均为 N/A。展开可查每份采集的数值、帧间波动与 RF 诊断图。
+
+<details>
+<summary>A2C　心尖两腔</summary>
+
+| 方法 | 横向锐度 (1/mm) | 轴向锐度 (1/mm) | 横向 CV | 轴向 CV | 触底比例 |
+|---|---:|---:|---:|---:|---:|
+| DAS | 0.02727 | 0.04328 | 1.03% | 1.25% | 0.23% |
+| CF | 0.03564 | 0.05185 | 4.18% | 5.06% | 45.12% |
+| DCF | 0.03511 | 0.05175 | 4.12% | 5.03% | 44.69% |
+| JCF | 0.00744 | 0.01089 | 7.54% | 8.27% | 90.82% |
+
+CF 在三份采集中的触底比例依次为 53.53%、45.12% 和 33.91%。JCF 为 89.13%–92.76%。
+
+箱线图与逐帧曲线　[PNG](docs/figures/current_A2C_comparison.png)　[PDF](docs/figures/current_A2C_comparison.pdf)　[SVG](docs/figures/current_A2C_comparison.svg)　·　[回看视频](#a2c)
 
 **横向 / 轴向锐度（1/mm）**　RF 一栏为有效样本的均值 ± 总体标准差。
 
@@ -71,36 +85,27 @@
 | A2C-02 | 0.23% | 45.12% | 44.69% | 90.82% |
 | A2C-03 | 0.04% | 33.91% | 33.43% | 89.13% |
 
-从 01 到 03，CF 的触底比例从 53.53% 降到 33.91%。建议回看各段同一方法下较暗的心内膜，避免只凭局部亮边判断清晰度。 本切面 JCF 的平均触底比例为 89.13%–92.76%。
+| 采集 | RF 诊断图 | 统计表 |
+|---|---|---|
+| A2C-01 | [PNG](docs/figures/current_A2C-01_rf.png) · [PDF](docs/figures/current_A2C-01_rf.pdf) · [SVG](docs/figures/current_A2C-01_rf.svg) | [逐帧 CSV](docs/data/current_A2C-01_metrics.csv) · [波动 CSV](docs/data/current_A2C-01_stability.csv) |
+| A2C-02 | [PNG](docs/figures/current_A2C-02_rf.png) · [PDF](docs/figures/current_A2C-02_rf.pdf) · [SVG](docs/figures/current_A2C-02_rf.svg) | [逐帧 CSV](docs/data/current_A2C-02_metrics.csv) · [波动 CSV](docs/data/current_A2C-02_stability.csv) |
+| A2C-03 | [PNG](docs/figures/current_A2C-03_rf.png) · [PDF](docs/figures/current_A2C-03_rf.pdf) · [SVG](docs/figures/current_A2C-03_rf.svg) | [逐帧 CSV](docs/data/current_A2C-03_metrics.csv) · [波动 CSV](docs/data/current_A2C-03_stability.csv) |
 
-![A2C 四法对照与逐帧波动](docs/figures/current_A2C_comparison.png)
+</details>
 
-指标组合图　[PNG](docs/figures/current_A2C_comparison.png) · [PDF](docs/figures/current_A2C_comparison.pdf) · [SVG](docs/figures/current_A2C_comparison.svg)　·　[返回切面目录](#切面结果)
+<details>
+<summary>A4C　心尖四腔</summary>
 
-### A4C
+| 方法 | 横向锐度 (1/mm) | 轴向锐度 (1/mm) | 横向 CV | 轴向 CV | 触底比例 |
+|---|---:|---:|---:|---:|---:|
+| DAS | 0.02811 | 0.04382 | 0.95% | 1.21% | 0.44% |
+| CF | 0.03278 | 0.05026 | 3.78% | 4.67% | 49.89% |
+| DCF | 0.03240 | 0.05029 | 4.03% | 4.81% | 49.42% |
+| JCF | 0.00722 | 0.01097 | 11.66% | 11.37% | 91.19% |
 
-心尖四腔切面，3份采集，每份20帧。各份有效结构均为31次发射、64阵元、每角2304点，源数据 int16。
+A4C-01 中 CF 与 DCF 的平均触底比例分别为 50.17% 和 49.63%。两者都接近单帧提示阈值，角标会随帧出现或消失。三份采集的 JCF 触底比例为 88.63%–92.37%。
 
-| 实际读取参数 | 数值与来源 |
-|---|---:|
-| 中心频率 | 2.8 MHz，Trans.frequency |
-| 接收采样率 / 解调频率 | 11.363636 / 2.840909 MHz，Receive |
-| 阵元间距 / 通道映射 | 0.254 mm / 33–96，Trans |
-| 扫描扇区 / 发射范围 | 90° / ±30°，P 与 TX |
-| 虚拟焦距 | −14.778182波长，TX.focus |
-| 声速 | 1540 m/s，缺失字段的回退默认值 |
-
-| 采集 | 四法同步视频 | RF 诊断图 | 逐帧与波动统计 |
-|---|---|---|---|
-| A4C-01 | [▶ A4C-01 · MP4](docs/videos/current_A4C-01_comparison.mp4) | [PNG](docs/figures/current_A4C-01_rf.png) · [PDF](docs/figures/current_A4C-01_rf.pdf) · [SVG](docs/figures/current_A4C-01_rf.svg) | [逐帧 CSV](docs/data/current_A4C-01_metrics.csv) · [波动 CSV](docs/data/current_A4C-01_stability.csv) |
-| A4C-02 | [▶ A4C-02 · MP4](docs/videos/current_A4C-02_comparison.mp4) | [PNG](docs/figures/current_A4C-02_rf.png) · [PDF](docs/figures/current_A4C-02_rf.pdf) · [SVG](docs/figures/current_A4C-02_rf.svg) | [逐帧 CSV](docs/data/current_A4C-02_metrics.csv) · [波动 CSV](docs/data/current_A4C-02_stability.csv) |
-| A4C-03 | [▶ A4C-03 · MP4](docs/videos/current_A4C-03_comparison.mp4) | [PNG](docs/figures/current_A4C-03_rf.png) · [PDF](docs/figures/current_A4C-03_rf.pdf) · [SVG](docs/figures/current_A4C-03_rf.svg) | [逐帧 CSV](docs/data/current_A4C-03_metrics.csv) · [波动 CSV](docs/data/current_A4C-03_stability.csv) |
-
-**A4C-01 同步回放**　[打开首帧 PNG](docs/figures/current_A4C-01_comparison.png) · [打开循环 GIF](docs/videos/current_A4C-01_comparison.gif)
-
-| 第 1 帧 | 20 帧循环预览 |
-|:---:|:---:|
-| ![A4C 首帧](docs/figures/current_A4C-01_comparison.png) | ![A4C 循环预览](docs/videos/current_A4C-01_comparison.gif) |
+箱线图与逐帧曲线　[PNG](docs/figures/current_A4C_comparison.png)　[PDF](docs/figures/current_A4C_comparison.pdf)　[SVG](docs/figures/current_A4C_comparison.svg)　·　[回看视频](#a4c)
 
 **横向 / 轴向锐度（1/mm）**　RF 一栏为有效样本的均值 ± 总体标准差。
 
@@ -118,36 +123,27 @@
 | A4C-02 | 0.44% | 49.89% | 49.42% | 92.37% |
 | A4C-03 | 0.26% | 43.91% | 43.33% | 88.63% |
 
-01 的 CF 与 DCF 平均触底比例分别为 50.17% 和 49.63%。角标依据单帧触发，可能随帧出现或消失。 本切面 JCF 的平均触底比例为 88.63%–92.37%。
+| 采集 | RF 诊断图 | 统计表 |
+|---|---|---|
+| A4C-01 | [PNG](docs/figures/current_A4C-01_rf.png) · [PDF](docs/figures/current_A4C-01_rf.pdf) · [SVG](docs/figures/current_A4C-01_rf.svg) | [逐帧 CSV](docs/data/current_A4C-01_metrics.csv) · [波动 CSV](docs/data/current_A4C-01_stability.csv) |
+| A4C-02 | [PNG](docs/figures/current_A4C-02_rf.png) · [PDF](docs/figures/current_A4C-02_rf.pdf) · [SVG](docs/figures/current_A4C-02_rf.svg) | [逐帧 CSV](docs/data/current_A4C-02_metrics.csv) · [波动 CSV](docs/data/current_A4C-02_stability.csv) |
+| A4C-03 | [PNG](docs/figures/current_A4C-03_rf.png) · [PDF](docs/figures/current_A4C-03_rf.pdf) · [SVG](docs/figures/current_A4C-03_rf.svg) | [逐帧 CSV](docs/data/current_A4C-03_metrics.csv) · [波动 CSV](docs/data/current_A4C-03_stability.csv) |
 
-![A4C 四法对照与逐帧波动](docs/figures/current_A4C_comparison.png)
+</details>
 
-指标组合图　[PNG](docs/figures/current_A4C_comparison.png) · [PDF](docs/figures/current_A4C_comparison.pdf) · [SVG](docs/figures/current_A4C_comparison.svg)　·　[返回切面目录](#切面结果)
+<details>
+<summary>PLAX　胸骨旁长轴</summary>
 
-### PLAX
+| 方法 | 横向锐度 (1/mm) | 轴向锐度 (1/mm) | 横向 CV | 轴向 CV | 触底比例 |
+|---|---:|---:|---:|---:|---:|
+| DAS | 0.02777 | 0.04338 | 1.09% | 0.76% | 0.21% |
+| CF | 0.03573 | 0.05469 | 5.40% | 6.57% | 44.06% |
+| DCF | 0.03532 | 0.05475 | 5.38% | 6.66% | 43.59% |
+| JCF | 0.00501 | 0.00975 | 5.81% | 6.37% | 92.57% |
 
-胸骨旁长轴切面，3份采集，每份20帧。各份有效结构均为31次发射、64阵元、每角2304点，源数据 int16。
+PLAX-02 的 DAS 触底比例也达到 74.91%。这段采集信号较弱，曲线平坦未必表示成像稳定。三份采集的 JCF 触底比例为 92.11%–93.16%。
 
-| 实际读取参数 | 数值与来源 |
-|---|---:|
-| 中心频率 | 2.8 MHz，Trans.frequency |
-| 接收采样率 / 解调频率 | 11.363636 / 2.840909 MHz，Receive |
-| 阵元间距 / 通道映射 | 0.254 mm / 33–96，Trans |
-| 扫描扇区 / 发射范围 | 90° / ±30°，P 与 TX |
-| 虚拟焦距 | −14.778182波长，TX.focus |
-| 声速 | 1540 m/s，缺失字段的回退默认值 |
-
-| 采集 | 四法同步视频 | RF 诊断图 | 逐帧与波动统计 |
-|---|---|---|---|
-| PLAX-01 | [▶ PLAX-01 · MP4](docs/videos/current_PLAX-01_comparison.mp4) | [PNG](docs/figures/current_PLAX-01_rf.png) · [PDF](docs/figures/current_PLAX-01_rf.pdf) · [SVG](docs/figures/current_PLAX-01_rf.svg) | [逐帧 CSV](docs/data/current_PLAX-01_metrics.csv) · [波动 CSV](docs/data/current_PLAX-01_stability.csv) |
-| PLAX-02 | [▶ PLAX-02 · MP4](docs/videos/current_PLAX-02_comparison.mp4) | [PNG](docs/figures/current_PLAX-02_rf.png) · [PDF](docs/figures/current_PLAX-02_rf.pdf) · [SVG](docs/figures/current_PLAX-02_rf.svg) | [逐帧 CSV](docs/data/current_PLAX-02_metrics.csv) · [波动 CSV](docs/data/current_PLAX-02_stability.csv) |
-| PLAX-03 | [▶ PLAX-03 · MP4](docs/videos/current_PLAX-03_comparison.mp4) | [PNG](docs/figures/current_PLAX-03_rf.png) · [PDF](docs/figures/current_PLAX-03_rf.pdf) · [SVG](docs/figures/current_PLAX-03_rf.svg) | [逐帧 CSV](docs/data/current_PLAX-03_metrics.csv) · [波动 CSV](docs/data/current_PLAX-03_stability.csv) |
-
-**PLAX-01 同步回放**　[打开首帧 PNG](docs/figures/current_PLAX-01_comparison.png) · [打开循环 GIF](docs/videos/current_PLAX-01_comparison.gif)
-
-| 第 1 帧 | 20 帧循环预览 |
-|:---:|:---:|
-| ![PLAX 首帧](docs/figures/current_PLAX-01_comparison.png) | ![PLAX 循环预览](docs/videos/current_PLAX-01_comparison.gif) |
+箱线图与逐帧曲线　[PNG](docs/figures/current_PLAX_comparison.png)　[PDF](docs/figures/current_PLAX_comparison.pdf)　[SVG](docs/figures/current_PLAX_comparison.svg)　·　[回看视频](#plax)
 
 **横向 / 轴向锐度（1/mm）**　RF 一栏为有效样本的均值 ± 总体标准差。
 
@@ -165,36 +161,27 @@
 | PLAX-02 | 74.91% | 81.98% | 81.95% | 93.16% |
 | PLAX-03 | 0.21% | 44.06% | 43.59% | 92.11% |
 
-02 的 DAS 也有 74.91% 触底。其低信号使曲线显得平坦，不能单凭小波动判定质量好。全部帧均保留。 本切面 JCF 的平均触底比例为 92.11%–93.16%。
+| 采集 | RF 诊断图 | 统计表 |
+|---|---|---|
+| PLAX-01 | [PNG](docs/figures/current_PLAX-01_rf.png) · [PDF](docs/figures/current_PLAX-01_rf.pdf) · [SVG](docs/figures/current_PLAX-01_rf.svg) | [逐帧 CSV](docs/data/current_PLAX-01_metrics.csv) · [波动 CSV](docs/data/current_PLAX-01_stability.csv) |
+| PLAX-02 | [PNG](docs/figures/current_PLAX-02_rf.png) · [PDF](docs/figures/current_PLAX-02_rf.pdf) · [SVG](docs/figures/current_PLAX-02_rf.svg) | [逐帧 CSV](docs/data/current_PLAX-02_metrics.csv) · [波动 CSV](docs/data/current_PLAX-02_stability.csv) |
+| PLAX-03 | [PNG](docs/figures/current_PLAX-03_rf.png) · [PDF](docs/figures/current_PLAX-03_rf.pdf) · [SVG](docs/figures/current_PLAX-03_rf.svg) | [逐帧 CSV](docs/data/current_PLAX-03_metrics.csv) · [波动 CSV](docs/data/current_PLAX-03_stability.csv) |
 
-![PLAX 四法对照与逐帧波动](docs/figures/current_PLAX_comparison.png)
+</details>
 
-指标组合图　[PNG](docs/figures/current_PLAX_comparison.png) · [PDF](docs/figures/current_PLAX_comparison.pdf) · [SVG](docs/figures/current_PLAX_comparison.svg)　·　[返回切面目录](#切面结果)
+<details>
+<summary>PSAX　胸骨旁短轴</summary>
 
-### PSAX
+| 方法 | 横向锐度 (1/mm) | 轴向锐度 (1/mm) | 横向 CV | 轴向 CV | 触底比例 |
+|---|---:|---:|---:|---:|---:|
+| DAS | 0.02639 | 0.04251 | 1.37% | 1.36% | 4.08% |
+| CF | 0.02793 | 0.04621 | 4.43% | 5.63% | 54.14% |
+| DCF | 0.02771 | 0.04634 | 4.53% | 5.59% | 53.93% |
+| JCF | 0.00563 | 0.01077 | 6.66% | 7.77% | 92.54% |
 
-胸骨旁短轴切面，3份采集，每份20帧。各份有效结构均为31次发射、64阵元、每角2304点，源数据 int16。
+三份采集中，CF 和 DCF 的触底比例均超过 50%，JCF 为 90.85%–92.73%。CAMUS 训练集不含这个切面，后续增强需要单独验证。
 
-| 实际读取参数 | 数值与来源 |
-|---|---:|
-| 中心频率 | 2.8 MHz，Trans.frequency |
-| 接收采样率 / 解调频率 | 11.363636 / 2.840909 MHz，Receive |
-| 阵元间距 / 通道映射 | 0.254 mm / 33–96，Trans |
-| 扫描扇区 / 发射范围 | 90° / ±30°，P 与 TX |
-| 虚拟焦距 | −14.778182波长，TX.focus |
-| 声速 | 1540 m/s，缺失字段的回退默认值 |
-
-| 采集 | 四法同步视频 | RF 诊断图 | 逐帧与波动统计 |
-|---|---|---|---|
-| PSAX-01 | [▶ PSAX-01 · MP4](docs/videos/current_PSAX-01_comparison.mp4) | [PNG](docs/figures/current_PSAX-01_rf.png) · [PDF](docs/figures/current_PSAX-01_rf.pdf) · [SVG](docs/figures/current_PSAX-01_rf.svg) | [逐帧 CSV](docs/data/current_PSAX-01_metrics.csv) · [波动 CSV](docs/data/current_PSAX-01_stability.csv) |
-| PSAX-02 | [▶ PSAX-02 · MP4](docs/videos/current_PSAX-02_comparison.mp4) | [PNG](docs/figures/current_PSAX-02_rf.png) · [PDF](docs/figures/current_PSAX-02_rf.pdf) · [SVG](docs/figures/current_PSAX-02_rf.svg) | [逐帧 CSV](docs/data/current_PSAX-02_metrics.csv) · [波动 CSV](docs/data/current_PSAX-02_stability.csv) |
-| PSAX-03 | [▶ PSAX-03 · MP4](docs/videos/current_PSAX-03_comparison.mp4) | [PNG](docs/figures/current_PSAX-03_rf.png) · [PDF](docs/figures/current_PSAX-03_rf.pdf) · [SVG](docs/figures/current_PSAX-03_rf.svg) | [逐帧 CSV](docs/data/current_PSAX-03_metrics.csv) · [波动 CSV](docs/data/current_PSAX-03_stability.csv) |
-
-**PSAX-01 同步回放**　[打开首帧 PNG](docs/figures/current_PSAX-01_comparison.png) · [打开循环 GIF](docs/videos/current_PSAX-01_comparison.gif)
-
-| 第 1 帧 | 20 帧循环预览 |
-|:---:|:---:|
-| ![PSAX 首帧](docs/figures/current_PSAX-01_comparison.png) | ![PSAX 循环预览](docs/videos/current_PSAX-01_comparison.gif) |
+箱线图与逐帧曲线　[PNG](docs/figures/current_PSAX_comparison.png)　[PDF](docs/figures/current_PSAX_comparison.pdf)　[SVG](docs/figures/current_PSAX_comparison.svg)　·　[回看视频](#psax)
 
 **横向 / 轴向锐度（1/mm）**　RF 一栏为有效样本的均值 ± 总体标准差。
 
@@ -212,34 +199,68 @@
 | PSAX-02 | 4.08% | 54.66% | 54.39% | 92.73% |
 | PSAX-03 | 3.01% | 52.33% | 52.03% | 90.85% |
 
-三份采集的 CF 和 DCF 平均触底比例均超过 50%。本切面未用于 CAMUS 训练，后续增强需要单独验证。 本切面 JCF 的平均触底比例为 90.85%–92.73%。
+| 采集 | RF 诊断图 | 统计表 |
+|---|---|---|
+| PSAX-01 | [PNG](docs/figures/current_PSAX-01_rf.png) · [PDF](docs/figures/current_PSAX-01_rf.pdf) · [SVG](docs/figures/current_PSAX-01_rf.svg) | [逐帧 CSV](docs/data/current_PSAX-01_metrics.csv) · [波动 CSV](docs/data/current_PSAX-01_stability.csv) |
+| PSAX-02 | [PNG](docs/figures/current_PSAX-02_rf.png) · [PDF](docs/figures/current_PSAX-02_rf.pdf) · [SVG](docs/figures/current_PSAX-02_rf.svg) | [逐帧 CSV](docs/data/current_PSAX-02_metrics.csv) · [波动 CSV](docs/data/current_PSAX-02_stability.csv) |
+| PSAX-03 | [PNG](docs/figures/current_PSAX-03_rf.png) · [PDF](docs/figures/current_PSAX-03_rf.pdf) · [SVG](docs/figures/current_PSAX-03_rf.svg) | [逐帧 CSV](docs/data/current_PSAX-03_metrics.csv) · [波动 CSV](docs/data/current_PSAX-03_stability.csv) |
 
-![PSAX 四法对照与逐帧波动](docs/figures/current_PSAX_comparison.png)
+</details>
 
-指标组合图　[PNG](docs/figures/current_PSAX_comparison.png) · [PDF](docs/figures/current_PSAX_comparison.pdf) · [SVG](docs/figures/current_PSAX_comparison.svg)　·　[返回切面目录](#切面结果)
+<details>
+<summary>跨切面的差异与动态选角</summary>
 
-### 跨切面汇总
+- CF、DCF 在 12 份采集的两个方向上平均梯度均高于 DAS，但各有 11 份采集的两向 CV 高于 DAS。心动和噪声都可能影响波动。JCF 在本窗口下有 88.63%–93.16% 的有效像素触底，两个方向的平均梯度均低于 DAS。
+- 逐采集比较 DCF 与 CF，横向平均梯度低 0.79%–3.58%，轴向相对差异在 −0.68% 到 +0.43% 之间。按 240 帧平均，DCF 每个有效像素用 26.88 个角估计权重，64.12% 的像素使用 29 或 31 角。全角时 DCF 与 CF 公式相同。当前数据没有显示动态选角带来一致的两向锐度优势。
+- PLAX-02 中，DAS 也有 74.91% 的有效像素触底。曲线平坦可能与大面积低信号有关，不能只凭小波动判定质量好。保留全部帧和全部序列。
 
-建议先看 A4C-01 和 A2C-01。逐帧跟随同一段心内膜，观察弱回声边界能否连续追踪，再看腔内亮点是否减少、组织是否随帧闪烁。**整幅图的梯度变大，也可能源自散斑增强或黑白截断。** 黑色像素既可能来自腔内低回声，也可能是组织被压暗，无法据此推断丢失的组织比例。
+</details>
 
-以下每一列先在每份采集的 20 帧上计算，再取 12 份采集的中位数。横向 X 和轴向 Z 是图像坐标。CV 表示帧间相对波动，越小表示数值越平稳。触底表示有效像素到达 −60 dB 显示下限。各采集的数值见上方四个切面的结果表。
+## 方法与复现
 
-| 方法 | X 平均锐度 (1/mm) | Z 平均锐度 (1/mm) | X 的 CV | Z 的 CV | 触底比例 |
-|---|---:|---:|---:|---:|---:|
-| DAS | 0.02752 | 0.04332 | 1.06% | 1.23% | 0.49% |
-| CF | 0.03230 | 0.04995 | 4.30% | 5.28% | 50.03% |
-| DCF | 0.03189 | 0.04991 | 4.33% | 5.27% | 49.52% |
-| JCF | 0.00617 | 0.01068 | 7.67% | 8.76% | 92.24% |
+实测部分完成了 240 帧的四方法重建。后续将在选定的 B-mode 图像上测试边缘增强模型。模型仅用 CAMUS 的 A2C 和 A4C 训练，实测数据只用于测试。PLAX 和 PSAX 是训练阶段未见的切面。
 
-- **清晰度和波动要一起看。** CF、DCF 在 12 份采集的两个方向上平均梯度均高于 DAS，但各有 11 份采集的两向 CV 高于 DAS。心动和噪声都可能影响波动。JCF 在本窗口下有 88.63%–93.16% 的有效像素触底，两个方向的平均梯度均低于 DAS。
-- **动态选角带来多大变化？** 逐采集比较 DCF 与 CF，横向平均梯度低 0.79%–3.58%，轴向相对差异在 −0.68% 到 +0.43% 之间。按 240 帧平均，DCF 每个有效像素用 26.88 个角估计权重，64.12% 的像素使用 29 或 31 角。全角时 DCF 与 CF 公式相同。当前数据没有显示动态选角带来一致的两向锐度优势。
-- **特别查看 PLAX-02。** DAS 也有 74.91% 的有效像素触底。曲线平坦可能与大面积低信号有关，不能只凭小波动判定质量好。保留全部帧和全部序列。
+[阶段总览](#阶段总览) · [公式与模型](#公式与模型) · [复现命令](#复现命令) · [待办](#待办与边界)
 
-[960 行逐帧指标](docs/data/current_metrics.csv) · [逐序列波动统计](docs/data/current_stability.csv) · [逐帧角窗分布和权重核查](docs/data/current_angle_windows.csv) · [CAMUS 留出评估](docs/data/current_source_test.csv)
+### 阶段总览
+
+<details>
+<summary>四个切面的共同采集参数</summary>
+
+每次发射记录 64 个接收阵元，每个阵元 2304 个采样点，原始类型为 int16。
+
+| 实际读取参数 | 数值与来源 |
+|---|---:|
+| 中心频率 | 2.8 MHz，Trans.frequency |
+| 接收采样率 / 解调频率 | 11.363636 / 2.840909 MHz，Receive |
+| 阵元间距 / 通道映射 | 0.254 mm / 33–96，Trans |
+| 扫描扇区 / 发射范围 | 90° / ±30°，P 与 TX |
+| 虚拟焦距 | −14.778182波长，TX.focus |
+| 声速 | 1540 m/s，缺失字段的回退默认值 |
+
+</details>
+
+<details>
+<summary>各阶段的输入、输出与完成情况</summary>
+
+| 阶段 | 内容 | 输入 | 产物与入口 | 状态 |
+|---|---|---|---|---|
+| 0 | RF 描述性统计 | 原始 MAT/HDF5 | [`docs/data/current_stage0_summary.csv`](docs/data/current_stage0_summary.csv) · [`docs/figures/current_*-*_rf.png`](docs/figures/current_A4C-01_rf.png) | 已完成 |
+| 1 | 31 角四方法复合重建 | 阶段 0 有效 RF 与几何参数 | `stage2_raw/<方法>/frame_*.mat` · [`docs/data/current_angle_windows.csv`](docs/data/current_angle_windows.csv) | 已完成 |
+| 2 | 保存复数图像、线性包络和权重 | 阶段 1 复合结果 | `stage2_raw/run.json` 与同一批原始复合 MAT · [字段与公式](#公式与模型) | 已完成 |
+| 3 | k-Wave 极坐标转笛卡尔坐标 | 阶段 2 包络及有效支撑 | `stage3_scanconv/<方法>/frame_*.mat`，含坐标与有效支撑 · [转换说明](#扫描转换与显示) | 已完成 |
+| 4 | 共同参考幅值的原生 B-mode | 阶段 3 结果 | `stage4_bmode/<方法>/frame_*.mat`、`frame_*.png`、`display.json` · [动态对照](#a4c) | 已完成 |
+| DG 增强 | CAMUS 边缘残差模型 | CAMUS 训练，待选 B-mode 测试 | `source/candidate.pt` · [`docs/data/current_history.csv`](docs/data/current_history.csv) · [`docs/data/current_source_test.csv`](docs/data/current_source_test.csv) | 模型已训练，实测增强未启动 |
+| 显示与评估 | 5 倍插值显示、同步视频与指标图 | 阶段 4 结果 | [`docs/figures/current_*`](docs/figures) · [`docs/videos/current_*`](docs/videos) · [`docs/data/current_*.csv`](docs/data) | 已完成，待选型 |
+
+公开文件使用仓库相对路径。中间产物仅保存在本地，`stage*` 路径相对 `<输出目录>/<切面>/<采集编号>/`，`source/` 相对输出目录。阶段 1 和 2 在同一次运行中完成。模型训练和测试集划分独立于实测重建流程。
+
+</details>
 
 ## 公式与模型
 
-### 采集几何与数据质量
+<details>
+<summary>采集几何与数据质量</summary>
 
 - HDF5 中 RF 形状为 `20 × 128 × 126976`，对应 MATLAB `126976 × 128 × 20`。
 - 实际有效数据为每帧31次发射、64个映射接收阵元、每次2304点。统计排除未使用的预分配空间和通道。
@@ -264,6 +285,8 @@
 阶段1已经包含复合运算。JCF 在发射与接收维度的复信号上逐项加权后求和，不能先丢弃接收维度再补权重。阶段2负责保存原始复合结果。本轮保留四种方法，增强阶段暂未启动。
 
 k-Wave 将 481×181 极坐标网格转换为 481×722，横向 ±99.085 mm，深度 0.122 至 132.122 mm。2405×3610 的 5 倍插值图只用于显示。成像不使用 `ImgData` 或 `ImgDataP`。
+
+</details>
 
 ### 发散波延时与 DAS
 
@@ -426,13 +449,13 @@ $$
 
 标准差分母为帧数 $T$，均值为零时 CV 留空。读图时先检查灰阶截断，再结合梯度和跨帧起伏判断。图中蓝色代表 DAS，橙色代表 CF，绿色代表 DCF，紫色代表 JCF。CF 和 DCF 曲线经常重叠。
 
-- **a** 每格显示该切面三份采集对应统计量的中位数。各列单独做最小值到最大值的线性归一化，常数列取 0.5。锐度按高值着深色，CV 和触底比例反向着色。箭头只表示单列阅读方向，不合成总分。CNR、gCNR 为 N/A，不填色。
-- **b** 横向与轴向各自除以本采集四法中该方向的最大均值。两个稳定性轴各自用 1 减去对应方向的 CV 小数。逐轴取三份采集的中位数，不以面积排名。CF 为空心方块实线，DCF 为三角虚线。
-- **c** 箱线图显示每帧锐度相对本序列均值的偏差 $100(S_u(t)/\bar S_u-1)$，单位为百分比。每个箱体含 3 份采集各 20 帧。箱体为四分位距，中线为中位数，须线延伸到 1.5 倍四分位距内的最远点，外侧点保留。连续帧相关，这 60 帧不能视为 60 个独立样本。
-- **d–f** 以帧号为中心，各取前后最多两帧，按方法和方向分别显示中位数与四分位区间。端点仅用已有帧，不补帧。色带描述局部波动，不代表置信区间。原始 20 点全部保留，滑动统计不回写指标表。
+- **a** 表中各列取该切面 3 份采集的中位数，保留锐度原单位，CV 和触底比例以百分比表示。
+- **b** 箱线图显示每帧锐度相对本序列均值的偏差 $100(S_u(t)/\bar S_u-1)$，单位为百分比。每个箱体含 3 份采集各 20 帧。箱体为四分位距，中线为中位数，须线延伸到 1.5 倍四分位距内的最远点，外侧点保留。连续帧相关，这 60 帧不能视为 60 个独立样本。
+- **c–e** 三列依次对应采集 01、02、03，上图为横向，下图为轴向。以帧号为中心，各取前后最多两帧，按方法和方向分别显示中位数与四分位区间。端点仅用已有帧，不补帧。色带描述局部波动，不代表置信区间。原始 20 点全部保留，滑动统计不回写指标表。
 - RF 六面板基于阶段 0 的原始诊断数组。波形与接收阵元图取第一帧 0° 发射，角度按偏转角排列。RF 图仅作采集诊断。
 
-### 逐文件作用
+<details>
+<summary>逐文件作用</summary>
 
 | 当前文件 | 作用及对应公式 |
 |---|---|
@@ -440,8 +463,8 @@ $$
 | [`echo_pipeline/__init__.py`](echo_pipeline/__init__.py) | 统一切面编号与实验版本 |
 | [`echo_pipeline/matlab/scanconvert_all.m`](echo_pipeline/matlab/scanconvert_all.m) | 核对帧号、数据摘要和方法名，逐序列调用坐标变换 |
 | [`echo_pipeline/evaluate.py`](echo_pipeline/evaluate.py) | 验证各帧网格与来源，生成逐帧锐度、触底比例和波动表，批量导出 B-mode |
-| [`echo_pipeline/video.py`](echo_pipeline/video.py) | 按相同物理比例、帧号和参考值导出同步四宫格首帧、MP4 和 GIF，回读核对尺寸、帧数及首帧误差 |
-| [`echo_pipeline/plot_comparison.py`](echo_pipeline/plot_comparison.py) | 按上文指标生成热力图、雷达图、箱线图及逐帧曲线 |
+| [`echo_pipeline/video.py`](echo_pipeline/video.py) | 按相同物理比例、帧号和参考值导出同步四宫格 MP4 和 GIF，回读核对尺寸、帧数及编码误差 |
+| [`echo_pipeline/plot_comparison.py`](echo_pipeline/plot_comparison.py) | 按上文指标生成四方法对比表、箱线图及逐帧曲线 |
 | [`echo_pipeline/fetch_official.py`](echo_pipeline/fetch_official.py) | 从 CREATIS 下载双切面源序列，核对文件大小与 NIfTI 标记 |
 | [`echo_pipeline/source_test.py`](echo_pipeline/source_test.py) | 核对训练清单和检查点，逐患者检验多尺度边缘损失 |
 | [`echo_pipeline/describe.py`](echo_pipeline/describe.py) | 有效采集样本的精确直方图统计，均值、标准差、中位数、能量和端点占比 |
@@ -458,6 +481,8 @@ $$
 | [`echo_pipeline/fetch_camus.ps1`](echo_pipeline/fetch_camus.ps1) | 从固定公开镜像版本补齐2CH和4CH源图像 |
 | [`echo_pipeline/plot_stage0.py`](echo_pipeline/plot_stage0.py) | 精确 RF 诊断数组生成六面板概览图 |
 | [`tests_current/test_protocol.py`](tests_current/test_protocol.py) | CF、DCF 逐式对照、选角顺序和分块一致性、JCF 双重求和对照、合成点、支撑有效性、统计、显示和网络测试 |
+
+</details>
 
 ## 复现命令
 
@@ -494,11 +519,11 @@ scanconvert_all('输出目录','k-Wave目录');
 python -m echo_pipeline.evaluate <输出目录> --workers 3
 # 显示与评估 · 读取已有 metrics.csv 和 stability.csv 绘制四个切面的组合图
 python -m echo_pipeline.plot_comparison <输出目录>
-# 显示与评估 · 读取各采集原有指标及显示文件，导出首帧、MP4 与每切面一份 GIF
+# 显示与评估 · 读取各采集原有指标及显示文件，导出 MP4 与每切面一份 GIF
 python -m echo_pipeline.video <输出目录>
 ```
 
-绘图结果位于 `<输出目录>/figures/`，保留 450 dpi PNG、SVG 和嵌入字体的 PDF。两条绘图命令都可加 `--qa-directory <含 audit_panel_alignment.py 的目录>` 执行面板对齐检查。视频保存在 `<输出目录>/videos/`。发布时给文件名加 `current_` 前缀，首帧 PNG 与统计图放在 `docs/figures/`。逐采集的 CSV 直接取自 `stage1_beamform/metrics.csv` 和 `stage1_beamform/stability.csv`，文件名包含采集编号。
+绘图结果位于 `<输出目录>/figures/`，保留 450 dpi PNG、SVG 和嵌入字体的 PDF。两条绘图命令都可加 `--qa-directory <含 audit_panel_alignment.py 的目录>` 执行面板对齐检查。视频保存在 `<输出目录>/videos/`。发布时给文件名加 `current_` 前缀，统计图放在 `docs/figures/`。逐采集的 CSV 直接取自 `stage1_beamform/metrics.csv` 和 `stage1_beamform/stability.csv`，文件名包含采集编号。
 
 ### DG 训练与源域评估
 

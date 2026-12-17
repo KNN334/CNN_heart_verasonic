@@ -1,4 +1,4 @@
-"""Presentation of existing full-sequence metrics, one six-panel figure per view."""
+"""Presentation of existing full-sequence metrics, one table and stability plots per view."""
 import argparse
 import csv
 from pathlib import Path
@@ -33,62 +33,36 @@ def series(rows, stats, case, method):
     return data, [*mean[:2], *cv, mean[2]]
 
 
-def legend(ax, y):
+def legend(fig):
     handles = [Line2D([], [], label=m, color=COLORS[j], ls=STYLES[j], marker=MARKERS[j],
                       ms=5, lw=1.55, mfc="white" if j == 1 else COLORS[j])
                for j, m in enumerate(METHODS)]
-    ax.legend(handles=handles, ncol=4, loc="lower center", bbox_to_anchor=(.5, y),
+    fig.legend(handles=handles, ncol=4, loc="center right", bbox_to_anchor=(.974, .958),
               borderaxespad=0, frameon=False, handlelength=2, handletextpad=.4,
-              columnspacing=1, fontsize=9)
+              columnspacing=1.6, fontsize=11)
 
 
-def heatmap(ax, values):
-    # Colors only. Original units and unscaled values are retained as cell text.
-    span = np.ptp(values, axis=0)
-    relative = np.divide(values-values.min(0), span, out=np.full_like(values, .5), where=span > 0)
-    relative[:, 2:] = 1-relative[:, 2:]
-    image = ax.imshow(np.c_[relative, np.full((4, 2), np.nan)], cmap="Blues",
-                      vmin=0, vmax=1, aspect="auto", interpolation="nearest")
-    ax.set_xticks(range(7), ["横向\n锐度 ↑", "轴向\n锐度 ↑", "横向\nCV ↓", "轴向\nCV ↓",
-                             "触底\n比例 ↓", "CNR", "gCNR"])
-    ax.set_yticks(range(4), METHODS)
-    ax.tick_params(length=0, pad=6)
-    ax.spines[:].set_visible(False)
-    for j, tick in enumerate(ax.get_yticklabels()):
-        tick.set_color(COLORS[j])
-        tick.set_weight("bold")
-        for k in range(7):
-            label = "N/A" if k >= 5 else (f"{values[j,k]:.4f}" if k < 2 else f"{100*values[j,k]:.2f}")
-            dark = k < 5 and relative[j,k] > .57
-            ax.text(k, j, label, ha="center", va="center", fontsize=9,
-                    color="white" if dark else ("#687786" if k >= 5 else "#14202E"))
-    cax = ax.inset_axes([.08, -.31, .84, .04], label="<colorbar>")
-    bar = ax.figure.colorbar(image, cax=cax, orientation="horizontal", ticks=[0, .5, 1])
-    bar.outline.set_visible(False)
-    bar.ax.tick_params(length=2, labelsize=8.5)
-    ax.text(.5, -.435, "列内归一化（无量纲）   ↑ 越大越优    ↓ 越小越优",
-            transform=ax.transAxes, ha="center", va="top", fontsize=9)
-
-
-def radar(ax, summary):
-    # Keep the established within-recording sharpness ratios and 1-CV axes.
-    sharp = summary[:, :, :2]
-    scores = np.concatenate((sharp / sharp.max(1, keepdims=True), 1-summary[:, :, 2:4]), 2)
-    vertices = np.array([[0, 1], [1, 0], [0, -1], [-1, 0], [0, 1]])
-    for r in (.25, .5, .75, 1):
-        ax.plot(*(r * vertices).T, color="#CAD5DF", lw=.8)
-    for pt in vertices[:-1]:
-        ax.plot([0, pt[0]], [0, pt[1]], color="#D6DEE5", lw=.7)
-    for j, values in enumerate(np.median(scores, axis=0)):
-        ax.plot(*(vertices * np.r_[values, values[0]][:, None]).T,
-                color=COLORS[j], ls=STYLES[j], marker=MARKERS[j], lw=1.6,
-                ms=8 if j == 1 else 5, mfc="none" if j == 1 else COLORS[j])
-    for x, y, text, align in [(0, 1.17, "横向锐度", "center"), (1.14, 0, "轴向锐度", "left"),
-                              (0, -1.21, "1 − 横向 CV", "center"), (-1.14, 0, "1 − 轴向 CV", "right")]:
-        ax.text(x, y, text, ha=align, va="center", fontsize=10)
-    ax.set(xlim=(-2.02, 2.02), ylim=(-1.16, 1.16))
+def comparison_table(ax, values):
+    """Medians of saved sequence statistics in their own units, without ranking."""
+    ax.set(xlim=(0, 1), ylim=(0, 5.25))
     ax.axis("off")
-    legend(ax, -.36)
+    columns = [.015, .257, .442, .603, .764, .988]
+    headers = ("方法", "横向锐度", "轴向锐度", "横向 CV", "轴向 CV", "触底比例")
+    for x, label in zip(columns, headers):
+        ax.text(x, 4.69, label, ha="left" if x == columns[0] else "right",
+                va="center", weight="bold", fontsize=11)
+    for y in (0, 1, 2, 3, 4, 5.25):
+        major = y in (0, 4, 5.25)
+        ax.axhline(y, color="#8295A5" if major else "#D9E1E8",
+                   lw=.9 if major else .55, clip_on=False)
+    for j, (method, row) in enumerate(zip(METHODS, values)):
+        y = 3.5 - j
+        ax.plot(columns[0]+.008, y, marker=MARKERS[j], ms=6, color=COLORS[j],
+                mfc="white" if j == 1 else COLORS[j], mew=1.2)
+        ax.text(.046, y, method, va="center", weight="bold", fontsize=11)
+        for k, (x, value) in enumerate(zip(columns[1:], row)):
+            label = f"{value:.5f}" if k < 2 else f"{value:.2%}"
+            ax.text(x, y, label, ha="right", va="center", fontsize=11)
 
 
 def boxes(ax, data, summary):
@@ -104,7 +78,7 @@ def boxes(ax, data, summary):
     ax.set_xticks([1, 2], ["横向", "轴向"])
     ax.set(xlim=(.45, 2.55), ylabel="相对序列均值的偏差 (%)")
     ax.grid(axis="y", color="#E2E9EE", lw=.65)
-    legend(ax, -.36)
+
 
 
 def trends(ax, data, direction, limit):
@@ -129,32 +103,35 @@ def plot(rows, stats, view, out, qa):
     pairs = [[series(rows, stats, c, m) for m in METHODS] for c in cases]
     data = np.array([[p[0] for p in row] for row in pairs])
     summary = np.array([[p[1] for p in row] for row in pairs])
-    fig, grid = plt.subplots(3, 3, figsize=(15, 10.6), gridspec_kw={"height_ratios": [1.38, 1, 1]})
-    fig.subplots_adjust(left=.063, right=.977, top=.85, bottom=.115, wspace=.27, hspace=.93)
-    fig.text(.026, .963, view+"   /   四种方法的锐度与帧间波动", fontsize=17, weight="bold")
-    fig.text(.976, .965, "31 角复合    ·    3 份采集 × 20 帧    ·    共享 DAS 参考    ·    −60 至 0 dB",
-             ha="right", fontsize=10)
-    titles = ["三份采集的中位数", "锐度与稳定性", "帧间相对波动"]
-    for j, title in enumerate(titles):
-        ax = grid[0, j]
-        ax.text(.5, 1.29, title, transform=ax.transAxes, ha="center", weight="bold", fontsize=12)
-        ax.text(.5, 1.15, ["锐度 (1/mm)    CV 与触底比例 (%)", "内向外每圈 0.25，外圈为 1",
-                            "每箱 60 帧，连续帧非独立样本"][j],
-                transform=ax.transAxes, ha="center", fontsize=9, color="#496071")
-    heatmap(grid[0, 0], np.median(summary, axis=0))
-    radar(grid[0, 1], summary)
-    boxes(grid[0, 2], data, summary)
+    fig = plt.figure(figsize=(14, 9.6))
+    spec = fig.add_gridspec(3, 3, height_ratios=[1.42, 1, 1], left=.072, right=.974,
+                            top=.812, bottom=.11, wspace=.30, hspace=.68)
+    table = fig.add_subplot(spec[0, :2])
+    spread = fig.add_subplot(spec[0, 2])
+    fig.text(.036, .949, view+"   /   复合成像的锐度与帧间波动", fontsize=17, weight="bold")
+    legend(fig)
+    comparison_table(table, np.median(summary, axis=0))
+    boxes(spread, data, summary)
+    for ax, label, title, note in (
+        (table, "a", "四种方法对比", "每列取三份采集的中位数，锐度单位为 1/mm。CNR、gCNR 均为 N/A。"),
+        (spread, "b", "帧间相对波动", "每箱 60 帧，连续帧非独立样本。"),
+    ):
+        left = ax.get_position().x0
+        fig.text(left-.035, .879, label, fontsize=14, weight="bold")
+        fig.text(left, .879, title, fontsize=12, weight="bold")
+        fig.text(left, .839, note, fontsize=9.5, color="#496071")
     for j, case in enumerate(cases):
-        grid[1, j].text(.5, 1.10, case, transform=grid[1, j].transAxes,
-                        ha="center", weight="bold", fontsize=12)
         for k, direction in enumerate(("横向", "轴向")):
-            trends(grid[1+k, j], data[j, :, k], direction, data[:, :, k].max()*1.12)
-        grid[2, j].set_xlabel("存储帧号")
-        legend(grid[2, j], 1.22)
-    for label, ax in zip("abcdef", grid[:2].flat):
-        ax.text(-.13, 1.29 if label in "abc" else 1.10, label, transform=ax.transAxes, fontsize=14, weight="bold")
-    fig.text(.5, .023, "标记为原始帧值，线为居中 5 帧中位数，色带为第 25 至第 75 百分位。"
-             "端点使用已有帧。连续帧相关，60 帧不视为独立样本。", ha="center", fontsize=10)
+            ax = fig.add_subplot(spec[k+1, j])
+            trends(ax, data[j, :, k], direction, data[:, :, k].max()*1.12)
+            if k == 0:
+                left, top = ax.get_position().x0, ax.get_position().y1
+                fig.text(left-.035, top+.026, "cde"[j], fontsize=14, weight="bold")
+                fig.text(left, top+.026, case, fontsize=12, weight="bold")
+            else:
+                ax.set_xlabel("存储帧号")
+    fig.text(.5, .023, "点为各帧原始值，线为居中 5 帧中位数，色带为第 25 至第 75 百分位。"
+             "端点仅使用已有帧。", ha="center", fontsize=10)
     out.mkdir(parents=True, exist_ok=True)
     fig.canvas.draw()
     if qa:
@@ -165,7 +142,11 @@ def plot(rows, stats, view, out, qa):
     # Keep sans-serif text editable in both vector formats.
     with plt.rc_context({"svg.fonttype": "none", "pdf.fonttype": 42}):
         for ext in (".png", ".svg", ".pdf"):
-            fig.savefig(out / (view+"_comparison"+ext), dpi=450)
+            path = out / (view+"_comparison"+ext)
+            fig.savefig(path, dpi=450)
+            if ext == ".svg":
+                lines = path.read_text(encoding="utf-8").splitlines()
+                path.write_text("".join(line.rstrip()+"\n" for line in lines), encoding="utf-8")
     plt.close(fig)
 
 

@@ -13,6 +13,7 @@ from scipy.io import loadmat
 METHODS = ("DAS", "CF", "DCF", "JCF")
 COLORS = dict(zip(METHODS, ("#126597", "#C75508", "#008368", "#86529C")))
 FPS, COUNT = 5, 20
+PREVIEW_WIDTH = 912
 WIDTH, AXIS, TITLE, FOOT = 720, 72, 60, 62
 INK = "#172736"
 LANCZOS = getattr(Image, "Resampling", Image).LANCZOS
@@ -122,7 +123,7 @@ def render(base, out):
             frame = first if i == 1 else render_frame(base, i, grid, floor)
             writer.send(frame.tobytes())
             if base.name.endswith("-01"):
-                small = frame.resize((660, round(660*frame.height/frame.width)), LANCZOS)
+                small = frame.resize((PREVIEW_WIDTH, round(PREVIEW_WIDTH*frame.height/frame.width)), LANCZOS)
                 preview.append(small.quantize(colors=96, dither=0))
     finally:
         writer.close()
